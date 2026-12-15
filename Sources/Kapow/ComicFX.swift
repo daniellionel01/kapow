@@ -44,6 +44,37 @@ final class ComicFX {
 
     var isRunning: Bool { !bursts.isEmpty }
 
+    /// The charge building up while the button is held, if any.
+    private(set) var charge: ComicCharge?
+
+    func beginCharge(at p: CGPoint, in bounds: CGRect, strength: CGFloat, animated: Bool = true) {
+        cancelCharge()
+        let charge = ComicCharge(at: p, in: bounds, strength: strength)
+        self.charge = charge
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.addSublayer(charge.layer)
+        CATransaction.commit()
+        if animated {
+            run()
+        }
+    }
+
+    /// The button came up: ends the charge, and returns the level of its blast if it was held long enough.
+    func releaseCharge() -> Int? {
+        let level = charge?.level
+        cancelCharge()
+        return level
+    }
+
+    func cancelCharge() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        charge?.layer.removeFromSuperlayer()
+        CATransaction.commit()
+        charge = nil
+    }
+
     /// Starts an effect at `p`. With `animated` off nothing moves until `step()` is called, for tests.
     func fire(_ kind: Kind, at p: CGPoint, in bounds: CGRect, strength: CGFloat, animated: Bool = true) {
         while bursts.count >= ComicFX.maxBursts {
@@ -66,11 +97,18 @@ final class ComicFX {
         CATransaction.setDisableActions(true)
         layer.addSublayer(burst.layer)
         CATransaction.commit()
-        if animated, timer == nil {
-            let t = Timer(timeInterval: ComicFX.frameTime, repeats: true) { [weak self] _ in self?.step() }
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
+        if animated {
+            run()
         }
+    }
+
+    private func run() {
+        guard timer == nil else {
+            return
+        }
+        let t = Timer(timeInterval: ComicFX.frameTime, repeats: true) { [weak self] _ in self?.step() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     func step() {
@@ -83,20 +121,104 @@ final class ComicFX {
             }
             return false
         }
+        charge?.advance()
         onFrame?()
         CATransaction.commit()
-        if bursts.isEmpty {
+        if bursts.isEmpty && charge == nil {
             timer?.invalidate()
             timer = nil
         }
     }
 
     func clear() {
+        cancelCharge()
         bursts.forEach { $0.layer.removeFromSuperlayer() }
         bursts = []
         timer?.invalidate()
         timer = nil
         onFrame?()
+    }
+}
+
+/// Halftone dots sucked into the fingertip while the button is held, around a star that swells until it's full.
+final class ComicCharge {
+    /// Frames before anything shows, so ordinary clicks never start one, and frames from there to full.
+    private static let delay = 6
+    private static let build = 18
+
+    let layer = CALayer()
+    let center: CGPoint
+    private let unit: CGFloat
+    private var frame = 0
+    private let specks: [(angle: CGFloat, phase: CGFloat, speed: CGFloat, color: Int)]
+    private let dots = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
+    private let ghostCyan = CAShapeLayer(), ghostMagenta = CAShapeLayer(), core = CAShapeLayer()
+
+    /// 0 until it starts to show, 1 when full.
+    var amount: CGFloat {
+        min(1, max(0, CGFloat(frame - ComicCharge.delay) / CGFloat(ComicCharge.build)))
+    }
+
+    /// The level of the blast if the button came up now. Nil while the charge is too small to count.
+    var level: Int? {
+        switch amount {
+        case ..<0.15: return nil
+        case ..<0.5: return 3
+        case ..<1: return 4
+        default: return 5
+        }
+    }
+
+    init(at p: CGPoint, in bounds: CGRect, strength: CGFloat) {
+        center = p
+        unit = max(0.7, bounds.height / 1000) * strength
+        specks = (0..<34).map { i in
+            (CGFloat.random(in: 0..<2 * .pi), .random(in: 0..<1), .random(in: 0.07...0.13), i % 3)
+        }
+        for (l, color) in zip(dots, [ComicBurst.cyan, ComicBurst.magenta, ComicBurst.palettes[0].fill]) {
+            l.fillColor = color
+            l.strokeColor = ComicBurst.ink
+            l.lineWidth = 1.4 * unit
+            l.position = p
+            layer.addSublayer(l)
+        }
+        for (l, color) in [(ghostCyan, ComicBurst.cyan), (ghostMagenta, ComicBurst.magenta), (core, ComicBurst.white)] {
+            l.fillColor = color
+            l.position = p
+            layer.addSublayer(l)
+        }
+        core.strokeColor = ComicBurst.ink
+    }
+
+    func advance() {
+        frame += 1
+        guard amount > 0 else {
+            return
+        }
+        let paths = dots.map { _ in CGMutablePath() }
+        let reach = unit * (55 + 75 * amount)
+        for speck in specks {
+            // Each dot falls in again and again, spiralling and shrinking as it gets close.
+            let t = (speck.phase + CGFloat(frame) * speck.speed).truncatingRemainder(dividingBy: 1)
+            let r = reach * (1 - t * t)
+            let p = ComicBurst.polar(speck.angle + t * 1.4, r)
+            let size = unit * (3 + 8 * amount) * min(1, t * 4) * (1 - 0.6 * t)
+            paths[speck.color].addEllipse(in: CGRect(x: p.x - size, y: p.y - size, width: 2 * size, height: 2 * size))
+        }
+        for (l, path) in zip(dots, paths) {
+            l.path = path
+        }
+        let full = amount >= 1
+        let r = unit * (7 + 27 * amount) * (full && frame % 2 == 0 ? 1.22 : 1)
+        let star = ComicBurst.star(points: full ? 12 : 8, outer: r, inner: r * 0.58, wobble: 0.1 + 0.12 * amount)
+        for l in [ghostCyan, ghostMagenta, core] {
+            l.path = star
+        }
+        core.fillColor = full ? ComicBurst.palettes[0].fill : ComicBurst.white
+        core.lineWidth = unit * (2 + 2 * amount)
+        let off = unit * (2 + 6 * amount)
+        ghostCyan.position = CGPoint(x: center.x - off, y: center.y)
+        ghostMagenta.position = CGPoint(x: center.x + off, y: center.y)
     }
 }
 
@@ -429,7 +551,7 @@ final class ComicBurst {
 
     // MARK: Shapes
 
-    private static func polar(_ angle: CGFloat, _ r: CGFloat) -> CGPoint {
+    static func polar(_ angle: CGFloat, _ r: CGFloat) -> CGPoint {
         CGPoint(x: cos(angle) * r, y: sin(angle) * r)
     }
 
@@ -442,7 +564,7 @@ final class ComicBurst {
         path.closeSubpath()
     }
 
-    private static func star(points: Int, outer: CGFloat, inner: CGFloat, wobble: CGFloat) -> CGPath {
+    static func star(points: Int, outer: CGFloat, inner: CGFloat, wobble: CGFloat) -> CGPath {
         let path = CGMutablePath()
         for i in 0..<points * 2 {
             let shift = wobble > 0 ? CGFloat.random(in: -wobble...wobble) : 0
