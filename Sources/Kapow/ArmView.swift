@@ -166,6 +166,15 @@ final class ArmView: NSView {
             asset = PointerStyle.lavender.assetName.flatMap(HandAsset.load)
         }
         updateInkColor()
+        glitchEnd?.cancel()
+        glitchEnd = nil
+        nextUniverse = nil
+        showAsset()
+    }
+
+    /// Puts the current `asset` on screen.
+    private func showAsset() {
+        lastPose = []
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let a = asset {
@@ -281,6 +290,76 @@ final class ArmView: NSView {
         recoil = CGVector(dx: cos(angle) * reach, dy: sin(angle) * reach)
         recoilStart = CACurrentMediaTime()
         shake = bounds.height * (0.004 + 0.0035 * power)
+        shakeGhosts()
+        // Read a hand when the clicking heats up, and use it on about one in four of the biggest hits.
+        if level >= 3, Preferences.universeGlitch {
+            if level == 5, let other = nextUniverse, glitchEnd == nil, Int.random(in: 0..<4) == 0 {
+                nextUniverse = nil
+                glitch(into: other)
+            }
+            prepareUniverse()
+        }
+    }
+
+    // MARK: Universe glitch
+
+    private static let glitchTime: TimeInterval = 1
+    /// The hand for the next glitch, read ahead of time so the jump never waits for the disk.
+    private var nextUniverse: HandAsset?
+    private var loadingUniverse = false
+    private var glitchEnd: DispatchWorkItem?
+
+    var isGlitched: Bool { glitchEnd != nil }
+
+    private func prepareUniverse() {
+        guard nextUniverse == nil, !loadingUniverse, let name = style.otherUniverses.randomElement()?.assetName else {
+            return
+        }
+        loadingUniverse = true
+        let from = style
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let asset = HandAsset.read(name)
+            DispatchQueue.main.async {
+                guard let self = self else {
+                    return
+                }
+                self.loadingUniverse = false
+                // A hand picked in the meantime could be this very one.
+                if self.style == from {
+                    self.nextUniverse = asset
+                }
+            }
+        }
+    }
+
+    /// Turns the hand into one from another universe for a second. Your chosen style stays as it is.
+    func glitch(into other: HandAsset) {
+        guard glitchEnd == nil, let home = asset else {
+            return
+        }
+        asset = other
+        showAsset()
+        jolt()
+        let end = DispatchWorkItem { [weak self] in
+            guard let self = self else {
+                return
+            }
+            self.glitchEnd = nil
+            self.asset = home
+            self.showAsset()
+            self.jolt()
+        }
+        glitchEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + ArmView.glitchTime, execute: end)
+    }
+
+    /// Redraws the hand where it is, with its colours thrown far apart.
+    private func jolt() {
+        if let cursor = lastCursor {
+            aim(cursor: cursor)
+        }
+        shake = bounds.height * 0.026
+        comic.settle()
         shakeGhosts()
     }
 

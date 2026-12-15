@@ -26,6 +26,8 @@ struct PointerStyle: Hashable {
         ("comicink", "Comic ink", Ink.hex(0xFF2D55)),
         ("comicpunk", "Comic punk", Ink.hex(0xFF4FA3)),
         ("comicglitch", "Comic glitch", Ink.hex(0x7A3BFF)),
+        ("comicnoir", "Comic noir", Ink.hex(0x1D1D21)),
+        ("comicwater", "Watercolor", Ink.hex(0x5AA9F2)),
         ("lavender", "Lavender toy", Ink.purple),
         ("glove", "Cursor glove", Ink.purple),
         ("coral", "Coral vinyl", Ink.red),
@@ -99,6 +101,11 @@ struct PointerStyle: Hashable {
             return Ink.hex(custom.ink)
         }
         return PointerStyle.builtIn.first { $0.id == rawValue }?.ink ?? Ink.purple
+    }
+
+    /// The hands a big hit can turn this one into for a moment.
+    var otherUniverses: [PointerStyle] {
+        ["pixel", "comicnoir", "comicwater", "lowpoly", "neon", "knit"].compactMap(PointerStyle.init(rawValue:)).filter { $0 != self }
     }
 
     private static let defaultsKey = Preferences.Key.pointerStyle.rawValue

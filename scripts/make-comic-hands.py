@@ -20,7 +20,10 @@ HANDS = {
     "comicink": (0x221C33, 0x5B4B8A, 0xFF2D55, 0xFF2D55),
     "comicpunk": (0xFFF6FB, 0xFFFFFF, 0xFF4FA3, 0x27D9E8),
     "comicglitch": (0x7A3BFF, 0xC08BFF, 0x12E0D0, 0xFFB319),
+    "comicnoir": (0x17171B, 0x4A4A52, 0xF4F1E8, 0xF4F1E8),
 }
+# Dark gloves get a white edge and creases, so they stand out on a dark screen.
+DARK = {"comicink", "comicnoir"}
 
 
 def rgb(v):
@@ -99,17 +102,19 @@ def main():
     for name, (base, light, dot, cuff_colour) in HANDS.items():
         c = np.zeros((h, w, 4))
         sticker = grow(hand, 19)
-        c = over(c, MAGENTA, smooth(np.roll(outline, 22, 1)))
-        c = over(c, CYAN, smooth(np.roll(outline, -22, 1)))
-        c = over(c, (255, 255, 255), smooth(sticker) * 1.0) if name == "comicink" else c
+        # Noir is a black and white print, so its misprint is grey.
+        left, right = ((150, 150, 155), (95, 95, 100)) if name == "comicnoir" else (CYAN, MAGENTA)
+        c = over(c, right, smooth(np.roll(outline, 22, 1)))
+        c = over(c, left, smooth(np.roll(outline, -22, 1)))
+        c = over(c, (255, 255, 255), smooth(sticker)) if name in DARK else c
         c = over(c, INK, smooth(outline))
         m = smooth(hand)
         c = over(c, rgb(base), m)
         c = over(c, rgb(light), m * smooth((shade < 0.10) & (inside > 16), 3))
         c = over(c, rgb(cuff_colour), smooth(cuff))
-        c = over(c, rgb(dot) if name != "comicink" else rgb(dot), m * dots((h, w), np.clip(shade * 1.35 - 0.12, 0, 0.85), 23, 28) * ~cuff)
+        c = over(c, rgb(dot), m * dots((h, w), np.clip(shade * 1.35 - 0.12, 0, 0.85), 23, 28) * ~cuff)
         c = over(c, INK, smooth(cuff) * dots((h, w), np.clip(across * 1.1 - 0.35, 0, 0.6), 23, 28))
-        c = over(c, INK if name != "comicink" else (255, 255, 255), crease * m)
+        c = over(c, (255, 255, 255) if name in DARK else INK, crease * m)
         # A clean comic glint down the finger.
         gx = xs[ys == top + 60].min() + 26
         glint = (np.abs(x - gx - 4) < 7) & (y > top + 60) & (y < top + 210) | (np.abs(x - gx - 4) < 7) & (y > top + 235) & (y < top + 262)
@@ -131,6 +136,46 @@ def main():
         Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)).quantize(256, method=Image.Quantize.FASTOCTREE).convert("RGBA") \
             .save(os.path.join(ASSETS, f"hand_{name}.png"), optimize=True)
         print(name, "wrist", wrist, "cuff", cuff_y)
+    watercolor(hand, rod, inside, shade, crease, cuff, wrist)
+
+
+def watercolor(hand, rod, inside, shade, crease, cuff, wrist):
+    """The glove as a loose watercolor: washes that bleed into each other and dry darker at the edges."""
+    h, w = hand.shape
+    rng = np.random.default_rng(7)
+
+    def blotches(sigma):
+        n = nd.gaussian_filter(rng.standard_normal((h, w)), sigma)
+        return (n - n.min()) / (n.max() - n.min())
+
+    y, x = np.mgrid[0:h, 0:w].astype(float)
+    # Ragged edges: the outline is pushed around by slow noise.
+    push = (blotches(14) - 0.5) * 26
+    shape = np.clip((nd.map_coordinates(nd.gaussian_filter(hand.astype(float), 3), [y + push, x + push], order=1) - 0.5) * 3 + 0.5, 0, 1)
+    big, small = blotches(60), blotches(9)
+    mix = np.clip(big * 1.5 - 0.3 + shade * 0.35, 0, 1)[..., None]
+    wash = np.array([0xFF, 0x8F, 0xC4], float) * (1 - mix) + np.array([0x5A, 0xA9, 0xF2], float) * mix
+    warm = nd.gaussian_filter(cuff.astype(float), 16)[..., None]
+    wash = wash * (1 - warm) + np.array([0xFF, 0xC2, 0x66], float) * warm
+    edge = np.exp(-np.clip(inside, 0, None) / 9)
+    dark = 0.42 * edge + 0.26 * shade + 0.5 * nd.gaussian_filter(crease, 3) + 0.16 * (small - 0.5)
+    # Pigment pools into a deeper version of its own colour, not black.
+    wash = 255 * (wash / 255) ** (1 + 3.4 * np.clip(dark, 0, 0.8))[..., None] * (1 - 0.18 * np.clip(dark, 0, 0.8))[..., None] + 255 * np.clip(0.3 - shade, 0, 0.3)[..., None] * (1 - edge[..., None])
+    out = np.zeros((h, w, 4))
+    # A paper-white rim keeps it readable on any background.
+    out = over(out, (255, 252, 245), smooth(grow(shape > 0.5, 9), 2))
+    out = over(out, np.clip(wash, 0, 255), shape)
+    rx = np.nonzero(rod[wrist + h // 20])[0]
+    a, b = rx.min(), rx.max()
+    across = np.clip((x - a) / (b - a), 0, 1)[..., None]
+    stick = np.array([0x9C, 0x6B, 0x4A], float) * (1 - across) + np.array([0x5E, 0x3B, 0x2C], float) * across
+    column = ((x >= a) & (x <= b) & (y >= wrist - 4)).astype(float)
+    under = np.concatenate([stick, column[..., None]], 2)
+    oa, ua = out[..., 3:], under[..., 3:]
+    alpha = oa + ua * (1 - oa)
+    out = np.concatenate([(out[..., :3] * oa + under[..., :3] * ua * (1 - oa)) / np.maximum(alpha, 1e-6), alpha * 255], 2)
+    Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(os.path.join(ASSETS, "hand_comicwater.png"), optimize=True)
+    print("comicwater")
 
 
 if __name__ == "__main__":
