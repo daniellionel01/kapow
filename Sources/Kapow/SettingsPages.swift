@@ -233,6 +233,11 @@ private struct AppearancePage: View {
                         .frame(width: 226)
                         .focusable(false)
                 }
+                Row("Your own words", detail: "For the big hits, separated by commas. Leave it empty for BAM, THWACK and KAPOW!") {
+                    TextField("SHIPPED!, MERGED!", text: model.binding({ Preferences.comicWords }, { Preferences.comicWords = $0 }))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 226)
+                }
             } else {
                 Row("Ring where you tap", detail: "Shows each tap, so people can follow it in recordings.") {
                     SettingSwitch(isOn: model.binding({ Preferences.tapRing }, { Preferences.tapRing = $0 }))

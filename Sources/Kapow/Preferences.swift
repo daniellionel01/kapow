@@ -145,7 +145,7 @@ enum Preferences {
         case restFade, restFadeSeconds, handInScreenshots, textFont, shapeTool, whiteboardStyle, showShortcuts
         case hideWhileScrolling
         case loupeMagnification, loupeSize
-        case comicEffects, comicStrength
+        case comicEffects, comicStrength, comicWords
     }
 
     /// Registers the defaults that aren't false or empty the first time a setting is read.
@@ -248,6 +248,19 @@ enum Preferences {
     static var comicEffects: Bool {
         get { bool(.comicEffects) }
         set { set(newValue, .comicEffects) }
+    }
+
+    /// The words for big hits as typed in Settings, separated by commas. Empty means the built-in ones.
+    static var comicWords: String {
+        get { defaults.string(forKey: Key.comicWords.rawValue) ?? "" }
+        set { set(newValue, .comicWords) }
+    }
+
+    /// `comicWords` ready to draw: capitals, at most 16 letters each.
+    static var comicWordList: [String] {
+        comicWords.split(separator: ",")
+            .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().prefix(16)) }
+            .filter { !$0.isEmpty }
     }
 
     static let comicStrengthRange: ClosedRange<Double> = 0.6...1.8

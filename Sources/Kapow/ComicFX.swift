@@ -122,6 +122,19 @@ final class ComicBurst {
         4: ["WHAM", "KRAK", "THWACK", "BONK!"],
         5: ["KAPOW!", "KRAKOOM!", "BOOOM!", "WHAMMO!"],
     ]
+    private static var lastWord: String?
+
+    /// A word for a hit: one of your own if you set any, else a built-in one. Never the same twice in a row.
+    private static func word(for level: Int) -> String? {
+        guard let builtIn = words[level] else {
+            return nil
+        }
+        let own = Preferences.comicWordList
+        let choices = own.isEmpty ? builtIn : own
+        lastWord = choices.filter { $0 != lastWord }.randomElement() ?? choices.first
+        return lastWord
+    }
+
     private static let frames = [1: 5, 2: 6, 3: 8, 4: 9, 5: 11]
     private static let pop: [CGFloat] = [0.62, 1.2, 0.97, 1.05, 1.0]
 
@@ -164,8 +177,8 @@ final class ComicBurst {
         case .hit(let level):
             radius = unit * [26, 40, 58, 78, 104][level - 1]
             frameCount = ComicBurst.frames[level] ?? 6
-            wordPath = ComicBurst.words[level]?.randomElement().map {
-                ComicBurst.lettering($0, size: unit * [0, 0, 52, 72, 98][level - 1])
+            wordPath = ComicBurst.word(for: level).flatMap {
+                ComicBurst.lettering($0, size: unit * [0, 0, 52, 72, 98][level - 1], maxWidth: bounds.width * 0.6)
             }
             webAngles = []
             debris = (0..<[0, 4, 7, 11, 16][level - 1]).map { i in
@@ -174,7 +187,7 @@ final class ComicBurst {
         case .web:
             radius = unit * 92
             frameCount = 9
-            wordPath = ComicBurst.lettering("FWIP!", size: unit * 40)
+            wordPath = ComicBurst.lettering("FWIP!", size: unit * 40, maxWidth: bounds.width * 0.6)
             let n = 11
             let turn = CGFloat.random(in: 0..<1)
             webAngles = (0..<n).map { i in
@@ -464,14 +477,17 @@ final class ComicBurst {
     }
 
     /// Hand-lettered capitals: slanted, each a little off in size, height and tilt, on a rising line.
-    private static func lettering(_ text: String, size: CGFloat) -> CGPath {
-        let font = CTFontCreateWithName("Impact" as CFString, size, nil)
+    /// Shrinks to fit `maxWidth`. Nil when nothing in `text` can be drawn as an outline, such as only emoji.
+    private static func lettering(_ text: String, size: CGFloat, maxWidth: CGFloat) -> CGPath? {
+        let impact = CTFontCreateWithName("Impact" as CFString, size, nil)
         let path = CGMutablePath()
         var x: CGFloat = 0
-        for char in text.utf16 {
-            var unit = char
-            var glyph = CGGlyph()
-            guard CTFontGetGlyphsForCharacters(font, &unit, &glyph, 1) else {
+        for char in text.precomposedStringWithCanonicalMapping {
+            // Letters Impact doesn't have come from a font that does.
+            let units = Array(String(char).utf16)
+            let font = CTFontCreateForString(impact, String(char) as CFString, CFRange(location: 0, length: units.count))
+            var glyphs = [CGGlyph](repeating: 0, count: units.count)
+            guard CTFontGetGlyphsForCharacters(font, units, &glyphs, units.count), var glyph = glyphs.first else {
                 continue
             }
             var advance = CGSize.zero
@@ -484,9 +500,14 @@ final class ComicBurst {
             }
             x += advance.width * k + size * 0.05
         }
+        guard !path.isEmpty else {
+            return nil
+        }
         let box = path.boundingBoxOfPath
-        let tilt = CGFloat.random(in: 0.06...0.2)
-        var centred = CGAffineTransform(rotationAngle: tilt).translatedBy(x: -box.midX, y: -box.midY)
+        let fit = min(1, maxWidth / box.width)
+        // Long words tilt less, so they don't climb off the screen.
+        let tilt = CGFloat.random(in: 0.06...0.2) * min(1, size * 4 / box.width)
+        var centred = CGAffineTransform(rotationAngle: tilt).scaledBy(x: fit, y: fit).translatedBy(x: -box.midX, y: -box.midY)
         return path.copy(using: &centred) ?? path
     }
 }
