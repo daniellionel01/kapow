@@ -20,7 +20,7 @@ struct Silk {
         return CGFloat(x - x.rounded(.down))
     }
 
-    private static func mix(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+    static func mix(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
         CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
     }
 
@@ -83,14 +83,14 @@ struct Silk {
         shine.addEllipse(in: CGRect(x: p.x - r * 0.6, y: p.y + r * 0.02, width: r * 0.7, height: r * 0.6))
     }
 
-    /// A single thread, stretched thin in the middle and thick where it's attached.
-    func thread(_ a: CGPoint, _ bend: CGPoint, _ b: CGPoint, width: CGFloat, part: CGFloat = 1, loose: Bool = false) {
+    /// A single thread, stretched thin in the middle and thick where it's attached. `flare` is how much thicker.
+    func thread(_ a: CGPoint, _ bend: CGPoint, _ b: CGPoint, width: CGFloat, part: CGFloat = 1, loose: Bool = false, flare: CGFloat = 1) {
         let w = width * unit, reach = 5 * unit
         let points = curve(a, bend, b, part: part)
         band(points, shaded: width > 0.6) { s, total in
             let grip = min(1, total / (4 * reach))
-            let end: CGFloat = loose ? -0.5 : part < 1 ? 0 : 1.5
-            return w * max(0.3, 0.75 + grip * (1.5 * exp(-s / reach) + end * exp(-(total - s) / reach)))
+            let end: CGFloat = loose ? -0.5 : part < 1 ? 0 : 1.5 * flare
+            return w * max(0.3, 0.75 + grip * (1.5 * flare * exp(-s / reach) + end * exp(-(total - s) / reach)))
         }
     }
 

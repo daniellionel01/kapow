@@ -421,6 +421,48 @@ if CommandLine.arguments.contains("--pet-moves-test") {
     exit(0)
 }
 
+// Everything she weaves while you type, half done and finished, and one from start to end: --pet-weave-test file.png
+if CommandLine.arguments.contains("--pet-weave-test") {
+    _ = NSApplication.shared
+    let cell = CGSize(width: 300, height: 190), scale: CGFloat = 1.5, columns = 6, all = PetWeaving.Picture.all
+    let steps: [(Int, Double)] = all.indices.flatMap { [($0, -0.55), ($0, 0.5)] } + [(4, -0.1), (4, -0.25), (4, -0.7), (4, 0.08), (4, 1.5), (4, 1.75)]
+    let rows = (steps.count + columns - 1) / columns
+    let ctx = CGContext.rgba(width: Int(cell.width * scale) * columns, height: Int(cell.height * scale) * rows)!
+    var slowest = 0.0
+    for (n, (which, until)) in steps.enumerated() {
+        let weaving = PetWeaving(size: 1.2, only: which)
+        var i = 0, done: Double?
+        // Below 0 it's how much of it, above it's seconds after the last stitch.
+        while i < 900 {
+            i += 1
+            let typed = until < 0 && Double(i / 4) >= -until * 60 ? 0 : i % 4 == 0 ? 1 : 0
+            let began = CACurrentMediaTime()
+            weaving.update(1.0 / 30, keys: typed, weaving: true, centre: CGPoint(x: 185, y: 90), paw: CGPoint(x: 114, y: 68))
+            slowest = max(slowest, CACurrentMediaTime() - began)
+            if weaving.proud || weaving.reeling {
+                done = (done ?? 0) + 1.0 / 30
+            }
+            if let d = done, d >= until || until < 0 {
+                break
+            }
+            if until < 0, Double(i / 4) >= -until * 60 + 2 {
+                break
+            }
+        }
+        ctx.saveGState()
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.translateBy(x: CGFloat(n % columns) * cell.width, y: CGFloat(rows - 1 - n / columns) * cell.height)
+        ctx.clip(to: CGRect(origin: .zero, size: cell))
+        ctx.setFillColor(CGColor(gray: (n / 2 + n / columns) % 2 == 0 ? 0.95 : 0.16, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: cell))
+        weaving.layer.render(in: ctx)
+        ctx.restoreGState()
+    }
+    print(String(format: "slowest frame %.1f ms", slowest * 1000))
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--pet-weave-test") ?? "/tmp/weave.png")
+    exit(0)
+}
+
 // The pet's home as it grows, and what she does there: --pet-home-test file.png
 if CommandLine.arguments.contains("--pet-home-test") {
     _ = NSApplication.shared
