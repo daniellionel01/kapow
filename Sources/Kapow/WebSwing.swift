@@ -158,18 +158,10 @@ enum SwingEffort: String, CaseIterable {
 /// Draws the strand from the fingertip to where it caught the top of the screen.
 final class WebLine {
     let layer = CALayer()
-    private let strands: [(layer: CAShapeLayer, dx: CGFloat, width: CGFloat)]
+    private var silk: SilkLayer?
+    private var unit: CGFloat = 0
 
     init() {
-        strands = [(ComicBurst.cyan, -4, 3), (ComicBurst.magenta, 4, 3), (ComicBurst.ink, 0, 6.5), (ComicBurst.white, 0, 3)].map { color, dx, width in
-            let l = CAShapeLayer()
-            l.strokeColor = color
-            l.fillColor = nil
-            l.lineCap = .round
-            l.lineJoin = .round
-            return (l, dx, width)
-        }
-        strands.forEach { layer.addSublayer($0.layer) }
         layer.isHidden = true
     }
 
@@ -182,44 +174,34 @@ final class WebLine {
         func along(_ t: CGFloat) -> CGPoint {
             CGPoint(x: tip.x + (a.x - tip.x) * t, y: tip.y + (a.y - tip.y) * t)
         }
-        var from = tip, to = a
+        if silk == nil || self.unit != unit {
+            silk?.layer.removeFromSuperlayer()
+            let new = SilkLayer(unit: unit * 1.5)
+            new.place()
+            layer.addSublayer(new.layer)
+            silk = new
+            self.unit = unit
+        }
+        let web = Silk(unit: unit * 1.5)
         switch motion.phase {
         case .idle:
             return
         case .swinging(let start):
-            to = along(CGFloat(min(1, (now - start) / SwingMotion.shootTime)))
+            let out = CGFloat(min(1, (now - start) / SwingMotion.shootTime))
+            if out < 1 {
+                web.cord(along(out), tip, width: 1.7)
+                web.grasp(along(out), from: tip, width: 1.7)
+            } else {
+                web.cord(web.roots(at: a, from: tip, width: 1.9), tip, width: 1.7)
+            }
         case .lettingGo(let start):
-            // The loose end whips up to the anchor.
-            from = along(CGFloat(min(1, (now - start) / SwingMotion.letGoTime)))
-        }
-        let path = CGMutablePath()
-        let dx = to.x - from.x, dy = to.y - from.y
-        let length = max(1, hypot(dx, dy))
-        let nx = -dy / length, ny = dx / length
-        // A second thread winds around the first, like a twisted strand.
-        path.move(to: from)
-        path.addLine(to: to)
-        let turns = max(1, Int(length / (46 * unit)))
-        var side: CGFloat = 1
-        path.move(to: from)
-        for i in 1...turns {
-            let t0 = (CGFloat(i) - 0.5) / CGFloat(turns), t1 = CGFloat(i) / CGFloat(turns)
-            let sway = 11 * unit * side
-            path.addQuadCurve(to: CGPoint(x: from.x + dx * t1, y: from.y + dy * t1),
-                              control: CGPoint(x: from.x + dx * t0 + nx * sway, y: from.y + dy * t0 + ny * sway))
-            side = -side
-        }
-        if to == a {
-            // Where it sticks: a few short threads spread along the edge.
-            for angle in [-2.7, -2.25, -1.75, -1.3, -0.85, -0.4] as [CGFloat] {
-                path.move(to: a)
-                path.addLine(to: CGPoint(x: a.x + cos(angle) * 44 * unit, y: a.y + sin(angle) * 30 * unit))
+            // The loose end whips up to the anchor, and then the roots let go.
+            let t = CGFloat(min(1, (now - start) / SwingMotion.letGoTime)), left = max(0, 1 - t * t * 1.25)
+            let split = web.roots(at: a, from: tip, width: 1.9 * min(1, (1 - t) * 4), grown: min(1, (1 - t) * 4))
+            if left > 0.05 {
+                web.cord(split, CGPoint(x: split.x + (tip.x - split.x) * left, y: split.y + (tip.y - split.y) * left), width: 1.7, swing: 40 * unit * t)
             }
         }
-        for strand in strands {
-            strand.layer.path = path
-            strand.layer.lineWidth = strand.width * unit
-            strand.layer.position = CGPoint(x: strand.dx * unit * 0.7, y: 0)
-        }
+        silk?.show(web)
     }
 }

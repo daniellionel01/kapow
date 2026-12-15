@@ -27,12 +27,14 @@ final class PetDrawing {
     }
 
     let layer = CALayer()
-    private let webShadow = CAShapeLayer(), webLine = CAShapeLayer()
-    private let netCyan = CAShapeLayer(), netMagenta = CAShapeLayer(), netInk = CAShapeLayer(), netLine = CAShapeLayer()
-    private let threadInk = CAShapeLayer(), thread = CAShapeLayer()
+    private let web: SilkLayer, net: SilkLayer, threads: SilkLayer
+    /// How much of each web was spun when it was last drawn. They only change while she's making them.
+    private var webDrawn: [CGFloat]?, netDrawn: [CGFloat]?
+    /// The thread she's on, and ones she let go of that are still snapping back.
+    private var held: (at: CGPoint, end: CGPoint)?
+    private var loose: [(at: CGPoint, end: CGPoint, age: Double)] = []
     private let puppet = CALayer()
     private let scrapLayer = CALayer(), bugLayer = CALayer()
-    private let castInk = CAShapeLayer(), cast = CAShapeLayer()
     private var bugLayers: [Int: CALayer] = [:]
     private lazy var flies = [0.45, -0.1].map { paintFly($0) }
     private let ctx: CGContext
@@ -63,6 +65,9 @@ final class PetDrawing {
     init(size: CGFloat = 1.2) {
         k = size
         weaving = PetWeaving(size: size)
+        web = SilkLayer(unit: size)
+        net = SilkLayer(unit: size)
+        threads = SilkLayer(unit: size)
         canvas = (250 * size).rounded()
         ctx = CGContext.rgba(width: Int(canvas * 2), height: Int(canvas * 2))!
         ctx.scaleBy(x: 2, y: 2)
@@ -71,17 +76,9 @@ final class PetDrawing {
         ctx.setLineJoin(.round)
         puppet.bounds = CGRect(x: 0, y: 0, width: canvas, height: canvas)
         puppet.contentsScale = 2
-        for (l, color, width) in [(webShadow, ComicBurst.ink, 3.6), (webLine, ComicBurst.white, 1.7),
-                                  (netCyan, ComicBurst.cyan, 2), (netMagenta, ComicBurst.magenta, 2),
-                                  (netInk, ComicBurst.ink, 3.8), (netLine, ComicBurst.white, 2),
-                                  (threadInk, ComicBurst.ink, 4), (thread, ComicBurst.white, 2),
-                                  (castInk, ComicBurst.ink, 4), (cast, ComicBurst.white, 2)] as [(CAShapeLayer, CGColor, CGFloat)] {
-            l.strokeColor = color
-            l.fillColor = nil
-            l.lineWidth = width
-            l.lineCap = .round
-            layer.addSublayer(l)
-        }
+        [web, net, threads].forEach { layer.addSublayer($0.layer) }
+        threads.place()
+        web.place()
         layer.addSublayer(weaving.layer)
         layer.addSublayer(puppet)
         layer.addSublayer(bugLayer)
@@ -98,6 +95,8 @@ final class PetDrawing {
         scraps = []
         wasAirborne = true
         lastThreads = brain.threads
+        held = nil
+        loose = []
     }
 
     // MARK: Pose
@@ -338,7 +337,7 @@ final class PetDrawing {
         }
         walkFeet(brain, tilt: tilt, dt)
 
-        drawWeb(brain)
+        drawSilk(brain, dt)
         puppet.position = brain.body
         paint(brain, tilt: tilt, speed: speed)
         puppet.contents = ctx.makeImage()
@@ -346,41 +345,99 @@ final class PetDrawing {
         driftScraps(dt)
     }
 
-    private func drawWeb(_ brain: PetBrain) {
-        if let web = brain.web {
-            let path = web.path().path
-            webShadow.path = path
-            webLine.path = path
-            let fade = Float(min(1, max(0, (web.keepFor - web.empty) / 1.5)))
-            webShadow.opacity = fade * 0.75
-            webLine.opacity = fade
-        } else {
-            webShadow.path = nil
-            webLine.path = nil
+    private func drawSilk(_ brain: PetBrain, _ dt: Double) {
+        // The webs stay as they are once they're made, so they're only drawn again while they grow.
+        if let w = brain.web {
+            let now = [w.spun.isFinite ? min(w.spun, w.length) : w.length, w.corner.x]
+            if webDrawn != now {
+                web.show(w.silk(k))
+                webDrawn = now
+            }
+        } else if webDrawn != nil {
+            web.show(nil)
+            webDrawn = nil
         }
-        let net = brain.net.map { $0.path().path }
-        for (l, off) in [(netCyan, -2.2), (netMagenta, 2.2), (netInk, 0), (netLine, 0)] as [(CAShapeLayer, CGFloat)] {
-            l.path = net
-            guard let web = brain.net else {
-                continue
+        if let w = brain.net {
+            let now = [min(w.spun, w.length), w.shot, w.hub.x, w.hub.y]
+            if netDrawn != now {
+                net.show(w.silk(k))
+                netDrawn = now
             }
             // Shaking, it gets bigger and smaller around its middle.
-            let s = web.shake
-            l.setAffineTransform(CGAffineTransform(translationX: web.hub.x + off, y: web.hub.y).scaledBy(x: s, y: s).translatedBy(x: -web.hub.x, y: -web.hub.y))
-            l.opacity = Float(min(1, max(0, (web.keepFor - web.empty) / 1.2)))
+            net.place(w.hub, at: w.hub, CGAffineTransform(scaleX: w.shake, y: w.shake), apart: 1 + 8 * abs(w.shake - 1))
+        } else if netDrawn != nil {
+            net.show(nil)
+            netDrawn = nil
         }
-        guard let from = brain.threadFrom else {
-            thread.path = nil
-            threadInk.path = nil
-            return
+
+        let silk = Silk(unit: k)
+        var drawn = false
+        /// Holds on to the edge of the screen with roots, or to anything else with a splash of web.
+        func stuck(_ at: CGPoint, _ end: CGPoint, width: CGFloat, grown: CGFloat = 1) -> CGPoint {
+            guard hypot(end.x - at.x, end.y - at.y) > 30 * k else {
+                return at
+            }
+            if abs(at.y - brain.top) < 3 {
+                return silk.roots(at: at, from: end, width: width, grown: grown, seed: Int(at.x) % 50)
+            }
+            silk.splat(at, radius: 20, width: width, grown: grown, seed: Int(at.x) % 50)
+            return at
         }
-        let line = CGMutablePath()
-        // A swing's thread shoots up before it holds.
-        let shot: CGFloat = brain.act == .fly ? min(1, brain.flown / 0.1) : 1
-        line.move(to: brain.body)
-        line.addLine(to: CGPoint(x: brain.body.x + (from.x - brain.body.x) * shot, y: brain.body.y + (from.y - brain.body.y) * shot))
-        thread.path = line
-        threadInk.path = line
+        func throwing(_ from: CGPoint, _ to: CGPoint, _ out: CGFloat, width: CGFloat) {
+            drawn = true
+            if out < 1 {
+                let tip = CGPoint(x: from.x + (to.x - from.x) * out, y: from.y + (to.y - from.y) * out)
+                silk.cord(tip, from, width: width)
+                silk.grasp(tip, from: from, width: width)
+            } else {
+                silk.cord(stuck(to, from, width: width), from, width: width)
+            }
+        }
+
+        // A thread shoots out before it holds, and when she lets go of it, it snaps back.
+        let out: CGFloat = brain.act == .fly ? min(1, brain.flown / 0.1) : 1
+        if let h = held, brain.threadFrom.map({ hypot($0.x - h.at.x, $0.y - h.at.y) > 40 * k }) ?? true {
+            if brain.act != .held, hypot(h.end.x - h.at.x, h.end.y - h.at.y) > 40 * k {
+                loose.append((h.at, h.end, 0))
+            }
+            held = nil
+        }
+        if let from = brain.threadFrom {
+            if brain.act == .held {
+                // From your pointer, which has nothing to stick to.
+                silk.cord(from, brain.body, width: 1.55)
+                drawn = true
+            } else {
+                throwing(brain.body, from, out, width: 1.55)
+                held = out < 1 ? nil : (from, brain.body)
+            }
+        }
+        for i in loose.indices {
+            loose[i].age += dt
+            let l = loose[i], t = CGFloat(min(1, l.age / 0.26)), left = 1 - t * t
+            // First the thread, then what held it.
+            let grown = CGFloat(min(1, max(0, (0.5 - l.age) / 0.2)))
+            if left > 0.05 {
+                let top = stuck(l.at, l.end, width: 1.55)
+                silk.cord(top, CGPoint(x: top.x + (l.end.x - top.x) * left, y: top.y + (l.end.y - top.y) * left), width: 1.55, swing: 26 * k * t)
+            } else if grown > 0 {
+                _ = stuck(l.at, l.end, width: 1.55 * grown, grown: grown)
+            }
+            drawn = true
+        }
+        loose.removeAll { $0.age > 0.5 }
+
+        let paw = CGPoint(x: brain.body.x + facing * 8 * k, y: brain.body.y - 8 * k)
+        for (n, tip) in brain.castTips.enumerated() {
+            silk.cord(tip, paw, width: 1.1, seed: n)
+            silk.splat(tip, radius: 13, width: 1.1, seed: n)
+            drawn = true
+        }
+        let hold = brain.act == .tightrope ? CGPoint(x: brain.ground.x, y: brain.ground.y + 2) : brain.body
+        for end in brain.ropes {
+            throwing(hold, end, CGFloat(min(1, brain.time / 0.12)), width: 1.4)
+        }
+        threads.show(drawn ? silk : nil)
     }
 
     // MARK: Painting
@@ -871,18 +928,6 @@ final class PetDrawing {
             // It leans the way it wobbles.
             l.transform = CATransform3DMakeRotation(0.25 * CGFloat(sin(bug.age * 7 + bug.seed)), 0, 0, 1)
         }
-        let line = CGMutablePath()
-        for tip in brain.castTips {
-            line.move(to: CGPoint(x: brain.body.x + facing * 8 * k, y: brain.body.y - 8 * k))
-            line.addLine(to: tip)
-        }
-        let hold = brain.act == .tightrope ? CGPoint(x: brain.ground.x, y: brain.ground.y + 2) : brain.body, out = CGFloat(min(1, brain.time / 0.12))
-        for end in brain.ropes {
-            line.move(to: hold)
-            line.addLine(to: CGPoint(x: hold.x + (end.x - hold.x) * out, y: hold.y + (end.y - hold.y) * out))
-        }
-        cast.path = line
-        castInk.path = line
     }
 
     /// A fly with its wings up, and with them down.

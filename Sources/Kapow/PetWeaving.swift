@@ -34,7 +34,7 @@ final class PetWeaving {
     private static let share: CGFloat = 0.5
 
     let layer = CALayer()
-    private let cyan = CAShapeLayer(), magenta = CAShapeLayer(), ink = CAShapeLayer(), white = CAShapeLayer(), dew = CAShapeLayer()
+    private let silk: SilkLayer
     private let radius: CGFloat
     private let k: CGFloat
     private var threads: [Thread] = []
@@ -51,19 +51,8 @@ final class PetWeaving {
     init(size: CGFloat) {
         k = size
         radius = 43 * size
-        for (l, color, width) in [(cyan, ComicBurst.cyan, 1.3), (magenta, ComicBurst.magenta, 1.3), (ink, ComicBurst.ink, 2.7),
-                                  (white, ComicBurst.white, 1.3)] as [(CAShapeLayer, CGColor, CGFloat)] {
-            l.strokeColor = color
-            l.fillColor = nil
-            l.lineWidth = width * size
-            l.lineCap = .round
-            l.lineJoin = .round
-            layer.addSublayer(l)
-        }
-        dew.fillColor = ComicBurst.white
-        dew.strokeColor = ComicBurst.ink
-        dew.lineWidth = 0.9 * size
-        layer.addSublayer(dew)
+        silk = SilkLayer(unit: size, outline: 0.85)
+        layer.addSublayer(silk.layer)
         begin()
     }
 
@@ -149,29 +138,33 @@ final class PetWeaving {
             let x = (hypot(p.x, p.y) / radius - wave) / 0.2, s = 1 + 0.17 * exp(-x * x)
             return CGPoint(x: p.x * s, y: p.y * s)
         }
-        let lines = CGMutablePath(), dots = CGMutablePath()
+        let web = Silk(unit: k)
+        let spokes = Pattern.all[pattern].spokes
         for (i, t) in threads.enumerated() {
             let part = min(1, drawn - CGFloat(i))
             guard part > 0 else {
                 break
             }
             let a = moved(t.from), b = moved(t.bend), c = moved(t.to)
-            let bend = CGPoint(x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part)
-            let far = CGPoint(x: b.x + (c.x - b.x) * part, y: b.y + (c.y - b.y) * part)
-            lines.move(to: a)
-            lines.addQuadCurve(to: CGPoint(x: bend.x + (far.x - bend.x) * part, y: bend.y + (far.y - bend.y) * part), control: bend)
-            // A drop of dew where the rim is tied.
-            if part == 1, t.outermost {
-                let r = 1.7 * k
-                dots.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            web.thread(a, b, c, width: i < spokes ? 0.95 : 0.68, part: part)
+            guard part == 1 else {
+                continue
+            }
+            if i < spokes {
+                web.thread(c, CGPoint(x: c.x * 1.13 - c.y * 0.07, y: c.y * 1.13 + c.x * 0.07), width: 0.5, loose: true)
+                web.thread(c, CGPoint(x: c.x * 1.1 + c.y * 0.08, y: c.y * 1.1 - c.x * 0.08), width: 0.5, loose: true)
+            } else if t.outermost {
+                // A drop of dew where the rim is tied.
+                web.drop(c, 1.7 * k)
+            } else if i % 7 == 3 {
+                // Here and there it's laid double.
+                web.thread(a, CGPoint(x: b.x * 0.86, y: b.y * 0.86), c, width: 0.42)
             }
         }
+        web.lump(.zero, 1.9 * k)
+        silk.show(web)
         // The colours slip further apart as the ripple goes through.
-        let slip = (1.5 + 2.5 * (wave.map { max(0, 1 - abs($0 - 0.5) / 0.7) } ?? 0)) * k, s = 1 + 0.025 * pluck
-        for (l, off) in [(cyan, -slip), (magenta, slip), (ink, 0), (white, 0), (dew, 0)] as [(CAShapeLayer, CGFloat)] {
-            l.path = l === dew ? dots : lines
-            l.position = CGPoint(x: centre.x + off, y: centre.y)
-            l.transform = CATransform3DScale(CATransform3DMakeRotation(turn, 0, 0, 1), s, s, 1)
-        }
+        let slip = 0.75 + 1.4 * (wave.map { max(0, 1 - abs($0 - 0.5) / 0.7) } ?? 0), s = 1 + 0.025 * pluck
+        silk.place(at: centre, CGAffineTransform(rotationAngle: turn).scaledBy(x: s, y: s), apart: slip)
     }
 }

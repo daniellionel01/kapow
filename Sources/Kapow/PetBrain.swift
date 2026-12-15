@@ -253,6 +253,8 @@ struct PetBrain {
     private var goal: (point: CGPoint, then: Act)?
     private var pouncing = false
 
+    /// The top edge of the screen, where threads hold on.
+    var top: CGFloat { bounds.maxY }
     /// From its feet to the middle of its body.
     var lift: CGFloat { 23 * size }
     var body: CGPoint { CGPoint(x: ground.x, y: ground.y + lift + height) }
@@ -677,9 +679,9 @@ struct PetBrain {
             // Only you can wake her, and it has to be her you click: she sleeps through the rest.
             stirred = max(0, stirred - dt)
         }
-        if web != nil, !onWeb {
-            web?.empty += dt
-            if web!.empty > web!.keepFor {
+        if let w = web, !onWeb {
+            web?.leave(for: w.empty + dt)
+            if w.empty + dt > w.keepFor {
                 web = nil
             }
         }
@@ -687,7 +689,7 @@ struct PetBrain {
             net?.jolt.age += dt
             let busy = act == .build || act == .lurk || flight?.then == .lurk || bugs.contains { $0.stuck }
             let empty = busy ? 0 : (net?.empty ?? 0) + dt
-            net?.empty = empty
+            net?.leave(for: empty)
             if let web = net, empty > web.keepFor {
                 net = nil
             }

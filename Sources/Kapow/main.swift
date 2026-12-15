@@ -242,6 +242,42 @@ if CommandLine.arguments.contains("--bubble-test") {
     exit(0)
 }
 
+// Renders every kind of silk up close: --silk-test file.png
+if CommandLine.arguments.contains("--silk-test") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 1000, height: 620)
+    let ctx = CGContext.rgba(width: 2000, height: 2480)!
+    for (row, gray) in [0.95, 0.14].enumerated() {
+        let silk = Silk(unit: 1.15)
+        let a = CGPoint(x: 110, y: 620), b = CGPoint(x: 190, y: 330)
+        silk.cord(silk.roots(at: a, from: b, width: 2), b, width: 1.7)
+        let c = CGPoint(x: 260, y: 420), d = CGPoint(x: 330, y: 560)
+        silk.cord(c, d, width: 1.7)
+        silk.grasp(d, from: c, width: 1.7)
+        let e = CGPoint(x: 60, y: 90), f = CGPoint(x: 330, y: 200)
+        silk.splat(e, radius: 24, width: 1.7)
+        silk.cord(e, f, width: 1.7, seed: 3)
+        var round = PetWeb(around: CGPoint(x: 560, y: 330), radius: 132, top: 620), corner = PetWeb(corner: CGPoint(x: 1000, y: 620), side: 1, reach: 213)
+        round.shot = 1
+        round.spun = .infinity
+        corner.spun = .infinity
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: CGFloat(1 - row) * 1240)
+        ctx.scaleBy(x: 2, y: 2)
+        ctx.setFillColor(CGColor(gray: gray, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: size))
+        for s in [silk, round.silk(1.15), corner.silk(1.15)] {
+            let l = SilkLayer(unit: 1.15)
+            l.show(s)
+            l.place()
+            l.layer.render(in: ctx)
+        }
+        ctx.restoreGState()
+    }
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--silk-test") ?? "/tmp/silk.png")
+    exit(0)
+}
+
 // Renders the desk pet in each of its acts, one picture each: --pet-test file.png
 if CommandLine.arguments.contains("--pet-test") {
     _ = NSApplication.shared

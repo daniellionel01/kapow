@@ -9,6 +9,7 @@ struct PetWeb {
     }
 
     let corner: CGPoint
+    let spokes: Int
     let hub: CGPoint
     let strands: [Strand]
     let length: CGFloat
@@ -32,6 +33,7 @@ struct PetWeb {
     init(corner: CGPoint, side: CGFloat, reach: CGFloat) {
         self.corner = corner
         let spokes = 5
+        self.spokes = spokes
         let lengths: [CGFloat] = [1.08, 0.94, 0.88, 0.96, 1.12]
         func point(_ spoke: Int, _ share: CGFloat) -> CGPoint {
             let a = CGFloat(spoke) / CGFloat(spokes - 1) * .pi / 2
@@ -66,6 +68,7 @@ struct PetWeb {
         self.radius = radius
         keepFor = 11
         let spokes = 11, turns = 4
+        self.spokes = spokes
         func point(_ spoke: Int, _ share: CGFloat) -> CGPoint {
             let i = spoke % spokes, a = (CGFloat(i) + 0.18 * sin(CGFloat(i) * 2.4)) / CGFloat(spokes) * 2 * .pi + .pi / 2
             let r = radius * share * (1 + 0.07 * sin(CGFloat(i) * 3.7))
@@ -77,7 +80,7 @@ struct PetWeb {
         struts = (0..<spokes).map { straight(hub, point($0, 1.08)) }
         for i in [1, spokes - 1] {
             let rim = point(i, 1.08)
-            struts.append(straight(hub, CGPoint(x: rim.x + (rim.x - hub.x) * 0.9, y: top)))
+            struts.append(straight(point(i, 1), CGPoint(x: rim.x + (rim.x - hub.x) * 0.9, y: top)))
         }
         // One thread round and round, from the middle to the rim.
         let count = spokes * turns
@@ -90,6 +93,16 @@ struct PetWeb {
     }
 
     var done: Bool { spun >= length }
+
+    /// Nobody's used it for `seconds`. In the end it comes apart the way it was made, only faster.
+    mutating func leave(for seconds: Double) {
+        empty = seconds
+        let left = CGFloat(max(0, keepFor - seconds))
+        if left < 1.1 {
+            spun = min(spun, length * max(0, (left - 0.3) / 0.8))
+            shot = min(shot, left / 0.3)
+        }
+    }
 
     /// What's spun so far, and where the thread is being laid.
     func path() -> (path: CGPath, tip: CGPoint) {
