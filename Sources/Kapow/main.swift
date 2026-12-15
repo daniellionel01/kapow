@@ -63,6 +63,61 @@ if CommandLine.arguments.contains("--comic-test") {
     exit(0)
 }
 
+// Flicks the pointer across a screen and renders the swing. Also prints what slower moves do, and how far
+// off the hand is as it settles, at 120 and 60 frames a second.
+if CommandLine.arguments.contains("--swing-test") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 1440, height: 900)
+    /// Eases from one side to the other in `seconds`, then rests.
+    func path(_ t: Double, _ seconds: Double) -> CGPoint {
+        let u = min(1, max(0, t / seconds)), e = u * u * (3 - 2 * u)
+        return CGPoint(x: 220 + 900 * e, y: 330 + 130 * e)
+    }
+    for (fps, seconds) in [(120.0, 0.2), (60, 0.2), (120, 0.3), (120, 0.6), (120, 1.2)] {
+        var motion = SwingMotion(), began: Double?, farthest: CGFloat = 0, over: Double?
+        for i in 0..<Int(fps * 3) {
+            let t = Double(i) / fps
+            if motion.update(to: path(t, seconds), at: 100 + t, in: CGRect(origin: .zero, size: size), allowed: true) {
+                began = t
+            }
+            farthest = max(farthest, hypot(motion.offset.x, motion.offset.y))
+            if case .lettingGo = motion.phase, over == nil {
+                over = t
+            }
+        }
+        print(String(format: "900 pt in %.1f s at %.0f fps: ", seconds, fps) + (began == nil ? "no swing" :
+            String(format: "swings from %.2f s, farthest %.0f pt, on the spot %.2f s after stopping", began!, farthest, (over ?? 9) - seconds)))
+    }
+    let view = ArmView(frame: NSRect(origin: .zero, size: size))
+    view.setStyle(.comicRed)
+    view.canSwing = true
+    let shots = [0.14, 0.2, 0.3, 0.42]
+    let ctx = CGContext.rgba(width: Int(size.width) * shots.count, height: Int(size.height))!
+    var now = 0.0, column = 0
+    view.swingClock = { 100 + now }
+    for i in 0..<120 {
+        now = Double(i) / 120
+        view.aim(cursor: path(now, 0.2))
+        guard column < shots.count, now >= shots[column] else {
+            continue
+        }
+        ctx.saveGState()
+        ctx.translateBy(x: CGFloat(column) * size.width, y: 0)
+        ctx.clip(to: CGRect(origin: .zero, size: size))
+        ctx.setFillColor(CGColor(gray: column % 2 == 0 ? 0.95 : 0.13, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: size))
+        view.layer?.render(in: ctx)
+        // The true pointer position.
+        let p = path(now, 0.2)
+        ctx.setFillColor(CGColor(red: 0.2, green: 0.8, blue: 0.3, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14))
+        ctx.restoreGState()
+        column += 1
+    }
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--swing-test") ?? "/tmp/swing.png")
+    exit(0)
+}
+
 // Renders a hit that glitches the hand into each other universe in turn, then back.
 if CommandLine.arguments.contains("--glitch-test") {
     _ = NSApplication.shared

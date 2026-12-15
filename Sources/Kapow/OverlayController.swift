@@ -171,6 +171,9 @@ final class OverlayController {
             self?.turnOffForSystem("click on locked screen")
         }
         observeLockAndSleep()
+        armView.onSwing = { [weak self] in
+            self?.tapSound.play(.fwip)
+        }
 
         toolbar.onPick = { [weak self] style in
             self?.pick(style)
@@ -1442,6 +1445,7 @@ final class OverlayController {
                 textEditor.commit()
             }
             currentFrame = screen.frame
+            armView.forgetSwing()
             if moving {
                 release()
                 revealUntil = Date().addingTimeInterval(1.5)
@@ -1481,6 +1485,8 @@ final class OverlayController {
         checkPermission()
 
         let local = CGPoint(x: mouse.x - screen.frame.origin.x, y: mouse.y - screen.frame.origin.y)
+        armView.canSwing = Preferences.comicEffects && Preferences.webSwing && isActive && !normalCursor && downPoint == nil
+            && !armView.loupe.isOn && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         armView.aim(cursor: local)
         checkCharge(local)
         guard downPoint != nil else {

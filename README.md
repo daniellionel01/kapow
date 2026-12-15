@@ -14,6 +14,7 @@ based on [TinyHand](https://github.com/nilbuild/tinyhand).
 | Double-click | A small halftone burst |
 | Keep clicking, faster | Bigger bursts with words: BAM, then THWACK, then KAPOW! with focus lines |
 | Click and hold still | Charges up, and lets go with a blast. The longer, the bigger |
+| Flick the mouse fast | The hand shoots a web to the top of the screen and swings along |
 | Right-click | Shoots a web |
 | **⌃⌥H** or click the menu bar icon | Turn the pointer on or off |
 | Hold **⌥** | Tap and draw without clicking your apps |

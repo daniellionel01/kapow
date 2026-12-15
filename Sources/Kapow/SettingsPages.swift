@@ -233,6 +233,9 @@ private struct AppearancePage: View {
                         .frame(width: 226)
                         .focusable(false)
                 }
+                Row("Web-swinging", detail: "Flick the mouse fast and the hand swings along on a web. A click puts it right back on the spot.") {
+                    SettingSwitch(isOn: model.binding({ Preferences.webSwing }, { Preferences.webSwing = $0 }))
+                }
                 Row("Universe glitch", detail: "Now and then, the biggest hits turn the hand into another one for a second.") {
                     SettingSwitch(isOn: model.binding({ Preferences.universeGlitch }, { Preferences.universeGlitch = $0 }))
                 }

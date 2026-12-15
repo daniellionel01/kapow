@@ -145,7 +145,7 @@ enum Preferences {
         case restFade, restFadeSeconds, handInScreenshots, textFont, shapeTool, whiteboardStyle, showShortcuts
         case hideWhileScrolling
         case loupeMagnification, loupeSize
-        case comicEffects, comicStrength, comicWords, universeGlitch
+        case comicEffects, comicStrength, comicWords, universeGlitch, webSwing
     }
 
     /// Registers the defaults that aren't false or empty the first time a setting is read.
@@ -168,6 +168,7 @@ enum Preferences {
             Key.tapRing.rawValue: true,
             Key.comicEffects.rawValue: true,
             Key.universeGlitch.rawValue: true,
+            Key.webSwing.rawValue: true,
             Key.comicStrength.rawValue: 1.0,
             Key.pointerMode.rawValue: true,
             Key.restFadeSeconds.rawValue: 3.0,
@@ -249,6 +250,12 @@ enum Preferences {
     static var comicEffects: Bool {
         get { bool(.comicEffects) }
         set { set(newValue, .comicEffects) }
+    }
+
+    /// Flicking the mouse fast shoots a web to the top of the screen and the hand swings along.
+    static var webSwing: Bool {
+        get { bool(.webSwing) }
+        set { set(newValue, .webSwing) }
     }
 
     /// Now and then, one of the biggest hits turns the hand into another one for a moment.

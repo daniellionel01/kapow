@@ -33,7 +33,7 @@ final class ArmView: NSView {
     private var displayImageHeight = 0
 
     var isSettling: Bool {
-        if pressAmount > 0.002 || swingStart != nil || recoilStart != nil {
+        if pressAmount > 0.002 || swingStart != nil || recoilStart != nil || swing.isActive {
             return true
         }
         guard let gx = gripX, let target = gripTarget else {
@@ -88,6 +88,7 @@ final class ArmView: NSView {
         root.addSublayer(spotlight)
         root.addSublayer(loupe.layer)
         root.addSublayer(ripples)
+        root.addSublayer(webLine.layer)
         root.addSublayer(comic.layer)
         comic.onFrame = { [weak self] in self?.shakeGhosts() }
         root.addSublayer(group)
@@ -196,6 +197,7 @@ final class ArmView: NSView {
     func press() {
         swingStart = nil
         pressAmount = 1
+        swing.stop(at: swingClock())
         runLanded()
     }
 
@@ -299,6 +301,30 @@ final class ArmView: NSView {
             }
             prepareUniverse()
         }
+    }
+
+    // MARK: Web swing
+
+    /// Whether a flick may start a swing right now. Turning it off puts the hand back on the pointer.
+    var canSwing = false
+    var onSwing: (() -> Void)?
+    /// The time the swing runs on. Tests set their own.
+    var swingClock: () -> CFTimeInterval = CACurrentMediaTime
+    private var swing = SwingMotion()
+    private let webLine = WebLine()
+
+    /// The pointer went to another display, where positions start over: not a flick.
+    func forgetSwing() {
+        swing = SwingMotion()
+    }
+
+    /// Where the swing has the hand, relative to the pointer.
+    private func swingPull(_ cursor: CGPoint) -> CGPoint {
+        let started = swing.update(to: cursor, at: swingClock(), in: bounds, allowed: canSwing && !held)
+        if started {
+            onSwing?()
+        }
+        return swing.offset
     }
 
     // MARK: Universe glitch
@@ -566,9 +592,11 @@ final class ArmView: NSView {
         lastCursor = realCursor
         placeSpotlight(realCursor)
         loupe.place(cursor: realCursor, in: bounds, drawing: ink.isDrawing)
-        let swing = swingOffset(bounds.height)
+        let lift = swingOffset(bounds.height)
         let bounce = recoilOffset()
-        let cursor = CGPoint(x: realCursor.x + swing.x + bounce.x, y: realCursor.y + swing.y + bounce.y)
+        let pull = swingPull(realCursor)
+        let cursor = CGPoint(x: realCursor.x + lift.x + bounce.x + pull.x, y: realCursor.y + lift.y + bounce.y + pull.y)
+        webLine.draw(swing, from: cursor, at: swingClock(), unit: max(0.7, bounds.height / 1000) * CGFloat(Preferences.comicStrength))
         if !badge.isHidden {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -609,15 +637,15 @@ final class ArmView: NSView {
         let tipAngle = atan2(rodLen + handTipPts, tipOffX)
         let rotation = aimAngle - tipAngle
 
-        let lift = currentLift(screenH)
-        let sx = lift * 0.6
-        let sy = -lift
+        let height = currentLift(screenH)
+        let sx = height * 0.6
+        let sy = -height
         let shadowOffset = CGSize(
             width: sx * cos(-rotation) - sy * sin(-rotation),
             height: sx * sin(-rotation) + sy * cos(-rotation)
         )
 
-        let pose = [rotation, rodLen, handPts, widthPts, grip.x, lift, pressAmount, showShadow ? 1 : 0, a.aspect]
+        let pose = [rotation, rodLen, handPts, widthPts, grip.x, height, pressAmount, showShadow ? 1 : 0, a.aspect]
             .map { ($0 * 100).rounded() }
         guard pose != lastPose else {
             return
@@ -629,7 +657,7 @@ final class ArmView: NSView {
 
         for sub in [rodLayer, handLayer] {
             sub.shadowOffset = shadowOffset
-            sub.shadowRadius = max(1, lift * 0.35) + 5 * pressAmount
+            sub.shadowRadius = max(1, height * 0.35) + 5 * pressAmount
             sub.shadowOpacity = showShadow ? Float(0.26 + 0.02 * pressAmount) : 0
         }
 
