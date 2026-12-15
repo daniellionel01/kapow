@@ -28,6 +28,7 @@ final class PetDrawing {
 
     let layer = CALayer()
     private let webShadow = CAShapeLayer(), webLine = CAShapeLayer()
+    private let netCyan = CAShapeLayer(), netMagenta = CAShapeLayer(), netInk = CAShapeLayer(), netLine = CAShapeLayer()
     private let threadInk = CAShapeLayer(), thread = CAShapeLayer()
     private let puppet = CALayer()
     private let scrapLayer = CALayer(), bugLayer = CALayer()
@@ -71,6 +72,8 @@ final class PetDrawing {
         puppet.bounds = CGRect(x: 0, y: 0, width: canvas, height: canvas)
         puppet.contentsScale = 2
         for (l, color, width) in [(webShadow, ComicBurst.ink, 3.6), (webLine, ComicBurst.white, 1.7),
+                                  (netCyan, ComicBurst.cyan, 2), (netMagenta, ComicBurst.magenta, 2),
+                                  (netInk, ComicBurst.ink, 3.8), (netLine, ComicBurst.white, 2),
                                   (threadInk, ComicBurst.ink, 4), (thread, ComicBurst.white, 2),
                                   (castInk, ComicBurst.ink, 4), (cast, ComicBurst.white, 2)] as [(CAShapeLayer, CGColor, CGFloat)] {
             l.strokeColor = color
@@ -149,6 +152,14 @@ final class PetDrawing {
             return at(side * (34 + 12 * up), -20 + 56 * up * (near ? 1 : 0.7))
         case .munch where near && !outer:
             return at(side * 6 + facing * 8, -10 + 2.5 * CGFloat(sin(t * 24 + Double(side))))
+        case .preen where near && !outer:
+            // Round and round over her face.
+            return at(side * (7 + 5 * CGFloat(sin(t * 9))) + facing * 8, 3 + 9 * CGFloat(cos(t * 9 + (side > 0 ? 1.2 : 0))))
+        case .sling where outer:
+            return at(side * (near ? 31 : 25), near ? 25 : 33)
+        case .tightrope where !near && outer:
+            // Arms out.
+            return at(side * 43, 15 + 16 * brain.wobble * side)
         case .perch where near:
             // Legs over the edge.
             return at(side * (outer ? 29 : 11), -42 + 4 * CGFloat(sin(clock * 2.6 + Double(i) * 1.3)))
@@ -231,13 +242,16 @@ final class PetDrawing {
         case .sleep: return brain.stirred > 0 ? .stirring : .asleep
         case .enjoy: return .happy
         case .held: return hypot(brain.velocity.dx, brain.velocity.dy) > 260 ? .happy : .awake
-        case .hang: return brain.cheer > 0 ? .proud : brain.chewing > 0 ? .chewing : brain.catching != nil ? .focused : brain.typing && weaving.sinceDone < 1.2 ? .happy : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
+        case .hang: return brain.cheer > 0 ? .proud : brain.chewing > 0 ? .chewing : !brain.catching.isEmpty ? .focused : brain.typing && weaving.proud ? .happy : brain.typing && weaving.sinceEaten < 0.8 ? .chewing : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
         case .dance: return .proud
         case .dizzy: return .dizzy
         case .panic: return .scared
         case .munch: return .chewing
-        case .crouch, .stalk, .cast: return .focused
-        case .type: return weaving.sinceDone < 1.2 ? .happy : .awake
+        case .crouch, .stalk, .cast, .sling: return .focused
+        case .bungee, .lurk: return brain.chewing > 0 ? .chewing : brain.act == .bungee && (0.5...1).contains(brain.time) ? .happy : .awake
+        case .tightrope: return (1.8...2.6).contains(brain.time) ? .scared : .focused
+        case .preen: return .happy
+        case .type: return weaving.proud ? .happy : weaving.sinceEaten < 0.8 ? .chewing : .awake
         case .stretch: return brain.time < 1.3 ? .yawn : .happy
         case .wave: return .happy
         case .arrive: return .awake
@@ -256,12 +270,15 @@ final class PetDrawing {
         let v = brain.velocity, speed = hypot(v.dx, v.dy)
         let look = CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
         var turn = min(1, max(-1, look.x / 170)) * 0.85
-        if brain.act == .walk || brain.act == .fly, abs(v.dx) > 40 {
+        if [.walk, .fly, .build, .lurk, .tightrope].contains(brain.act), abs(v.dx) > 40 {
             turn = v.dx > 0 ? 1 : -1
         } else if brain.act == .dance || brain.act == .stretch {
             turn = 0
         } else if brain.typing {
             turn = brain.weavingSide
+        } else if brain.act == .bungee {
+            // Upside down, her right is your left.
+            turn = -turn
         } else if brain.act == .sleep {
             turn = 0.35
         }
@@ -282,8 +299,12 @@ final class PetDrawing {
         if woven > 0 {
             pawBeat[brain.threads % 2] = 0.12
         }
+        if weaving.reeling {
+            // Hand over hand.
+            pawBeat[Int(clock * 12) % 2] = 0.12
+        }
         let side = brain.weavingSide
-        weaving.update(dt, keys: woven, weaving: brain.typing, centre: CGPoint(x: brain.body.x + side * 76 * k, y: brain.body.y + 13 * k), side: side)
+        weaving.update(dt, keys: woven, weaving: brain.typing, centre: CGPoint(x: brain.body.x + side * 83 * k, y: brain.body.y + 15 * k), side: side)
 
         // Turned over in a flip, leaning into a walk, swinging from a thread.
         var tilt: CGFloat = 0
@@ -291,13 +312,21 @@ final class PetDrawing {
             let t = brain.flown
             let from = f.anchor == nil ? 0.06 : PetBrain.Flight.letGo - 0.12
             let s = min(1, max(0, (t - from) / (0.96 - from)))
-            tilt = f.turns * 2 * .pi * s * s * (3 - 2 * s)
-            if let a = f.anchor, t < PetBrain.Flight.letGo {
+            tilt = 2 * .pi * (f.lean + (f.turns - f.lean) * s * s * (3 - 2 * s))
+            if f.zips {
+                // Along the thread, but not flat on her side.
+                tilt = (atan2(f.to.y - f.from.y, f.to.x - f.from.x) - .pi / 2).remainder(dividingBy: 2 * .pi) * 0.6
+            } else if let a = f.anchor, t < PetBrain.Flight.letGo {
                 tilt += atan2(a.y - brain.body.y, a.x - brain.body.x) - .pi / 2
             }
         } else if brain.dangling, let from = brain.threadFrom {
             // In line with the thread, and slowly turning on it.
             tilt = (atan2(from.y - brain.body.y, from.x - brain.body.x) - .pi / 2) * 0.9 + 0.05 * CGFloat(sin(clock * 1.3))
+        } else if brain.act == .bungee {
+            // Headfirst.
+            tilt = .pi * CGFloat(min(1, brain.time / 0.22)) + 0.12 * CGFloat(sin(brain.time * 1.9))
+        } else if brain.act == .tightrope {
+            tilt = brain.wobble * 0.3
         } else if brain.act == .walk {
             tilt = -max(-1, min(1, v.dx / 500)) * 0.13
         } else if brain.act == .dance {
@@ -322,12 +351,23 @@ final class PetDrawing {
             let path = web.path().path
             webShadow.path = path
             webLine.path = path
-            let fade = Float(min(1, max(0, (PetWeb.keepFor - web.empty) / 1.5)))
+            let fade = Float(min(1, max(0, (web.keepFor - web.empty) / 1.5)))
             webShadow.opacity = fade * 0.75
             webLine.opacity = fade
         } else {
             webShadow.path = nil
             webLine.path = nil
+        }
+        let net = brain.net.map { $0.path().path }
+        for (l, off) in [(netCyan, -2.2), (netMagenta, 2.2), (netInk, 0), (netLine, 0)] as [(CAShapeLayer, CGFloat)] {
+            l.path = net
+            guard let web = brain.net else {
+                continue
+            }
+            // Shaking, it gets bigger and smaller around its middle.
+            let s = web.shake
+            l.setAffineTransform(CGAffineTransform(translationX: web.hub.x + off, y: web.hub.y).scaledBy(x: s, y: s).translatedBy(x: -web.hub.x, y: -web.hub.y))
+            l.opacity = Float(min(1, max(0, (web.keepFor - web.empty) / 1.2)))
         }
         guard let from = brain.threadFrom else {
             thread.path = nil
@@ -468,7 +508,7 @@ final class PetDrawing {
         ctx.clear(CGRect(x: -canvas / 2, y: -canvas / 2, width: canvas, height: canvas))
         let face = self.face(brain)
         let act = brain.act, f = facing
-        if !brain.airborne, act != .perch, !brain.onWeb || brain.height > 0 {
+        if !brain.airborne, !brain.aloft, act != .perch, !brain.onWeb || brain.height > 0 {
             shadow(brain)
         } else if act == .fly, brain.flight?.anchor == nil {
             shadow(brain)
@@ -551,7 +591,7 @@ final class PetDrawing {
         // Weaving, she watches her paws, and when you pause she looks up.
         let gaze = CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
         let look = brain.typing ? (brain.thinking ? gaze : CGPoint(x: brain.weavingSide * 60, y: 4)) : gaze
-        headAndFace(skull, head, face, look: look, time: brain.time)
+        headAndFace(skull, head, face, look: PetDrawing.turned(look, -tilt), time: brain.time)
         ctx.restoreGState()
         if act == .dizzy {
             for i in 0..<3 {
@@ -831,14 +871,16 @@ final class PetDrawing {
             // It leans the way it wobbles.
             l.transform = CATransform3DMakeRotation(0.25 * CGFloat(sin(bug.age * 7 + bug.seed)), 0, 0, 1)
         }
-        guard let tip = brain.castTip else {
-            cast.path = nil
-            castInk.path = nil
-            return
-        }
         let line = CGMutablePath()
-        line.move(to: CGPoint(x: brain.body.x + facing * 8 * k, y: brain.body.y - 8 * k))
-        line.addLine(to: tip)
+        for tip in brain.castTips {
+            line.move(to: CGPoint(x: brain.body.x + facing * 8 * k, y: brain.body.y - 8 * k))
+            line.addLine(to: tip)
+        }
+        let hold = brain.act == .tightrope ? CGPoint(x: brain.ground.x, y: brain.ground.y + 2) : brain.body, out = CGFloat(min(1, brain.time / 0.12))
+        for end in brain.ropes {
+            line.move(to: hold)
+            line.addLine(to: CGPoint(x: hold.x + (end.x - hold.x) * out, y: hold.y + (end.y - hold.y) * out))
+        }
         cast.path = line
         castInk.path = line
     }
@@ -946,6 +988,8 @@ final class PetDrawing {
         case .boop:
             emit(ComicBurst.lettering("BOING!", size: 25 * k, maxWidth: 150 * k), ComicBurst.palettes[0].fill,
                  at: CGPoint(x: o.x, y: o.y - 34 * k), drift: CGVector(dx: 0, dy: -14), life: 0.9, line: 2.4)
+        case .zip:
+            break
         case .fwip:
             emit(ComicBurst.lettering("FWIP!", size: 25 * k, maxWidth: 150 * k), ComicBurst.white,
                  at: CGPoint(x: o.x, y: o.y + 50 * k), drift: CGVector(dx: 0, dy: 20), life: 0.7, line: 2.4)

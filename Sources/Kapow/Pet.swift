@@ -98,7 +98,7 @@ final class Pet {
             self?.drawing.show(event)
             switch event {
             case .boop: self?.play?(.squeak)
-            case .fwip: self?.play?(.fwip)
+            case .fwip, .zip: self?.play?(.fwip)
             case .nom: self?.play?(.bubble)
             default: break
             }
@@ -211,7 +211,7 @@ final class Pet {
         case _ where !brain.bugs.isEmpty: run(every: 1.0 / 30)
         case _ where brain.typing: run(every: 1.0 / 30)
         case .sleep: run(every: 1.0 / 8)
-        case .walk, .fly, .arrive, .held: run(every: 1.0 / 30)
+        case .walk, .fly, .arrive, .held, .bungee, .sling, .tightrope, .build, .lurk: run(every: 1.0 / 30)
         case .hang where hypot(brain.velocity.dx, brain.velocity.dy) > 60: run(every: 1.0 / 30)
         default: run(every: 1.0 / 15)
         }
