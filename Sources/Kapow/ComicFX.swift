@@ -612,7 +612,7 @@ final class ComicBurst {
 
     /// Hand-lettered capitals: slanted, each a little off in size, height and tilt, on a rising line.
     /// Shrinks to fit `maxWidth`. Nil when nothing in `text` can be drawn as an outline, such as only emoji.
-    private static func lettering(_ text: String, size: CGFloat, maxWidth: CGFloat) -> CGPath? {
+    static func lettering(_ text: String, size: CGFloat, maxWidth: CGFloat) -> CGPath? {
         let impact = CTFontCreateWithName("Impact" as CFString, size, nil)
         let path = CGMutablePath()
         var x: CGFloat = 0

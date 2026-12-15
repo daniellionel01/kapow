@@ -67,6 +67,8 @@ final class OverlayController {
     private static let shiftTapMax: TimeInterval = 0.3
     private static let shiftDoubleMax: TimeInterval = 0.35
     var onActiveChanged: (() -> Void)?
+    /// A click's place on the screen, and how hard it hit.
+    var onHit: ((CGPoint, Int) -> Void)?
     var onNeedsPermission: (() -> Void)?
 
     init() {
@@ -609,6 +611,14 @@ final class OverlayController {
     private func comicHit(at p: CGPoint, right: Bool, level: Int) {
         armView.strike(right ? .web : .hit(level: level), at: p)
         tapSound.play(right ? .fwip : level == 5 ? .boom : level >= 3 ? .bam : nil)
+        if let frame = currentFrame {
+            onHit?(CGPoint(x: frame.minX + p.x, y: frame.minY + p.y), right ? 1 : level)
+        }
+    }
+
+    /// Plays one sound, if sound is on.
+    func play(_ sound: TapSoundChoice) {
+        tapSound.play(sound)
     }
 
     /// Opens the text tool's field at a click, in the ink colour, or a random one for rainbow ink.

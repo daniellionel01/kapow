@@ -47,6 +47,12 @@ final class Automation {
             setSound(argument)
         case "loupe":
             setLoupe(argument)
+        case "pet":
+            switch argument {
+            case "on": Preferences.deskPet = true
+            case "off": Preferences.deskPet = false
+            default: Preferences.deskPet.toggle()
+            }
         case "settings":
             openSettings()
         default:
