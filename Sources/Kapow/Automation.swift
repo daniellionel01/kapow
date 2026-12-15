@@ -9,6 +9,7 @@ final class Automation {
     private let overlay: OverlayController
     private let openSettings: () -> Void
     var onBubbles: (() -> Void)?
+    var onMines: (() -> Void)?
     /// The wait is over: what to announce.
     var onDone: ((String) -> Void)?
 
@@ -52,6 +53,8 @@ final class Automation {
             setLoupe(argument)
         case "bubbles":
             onBubbles?()
+        case "minesweeper":
+            onMines?()
         case "done":
             let word = (argument ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased().prefix(16)
             onDone?(word.isEmpty ? "DONE!" : String(word))

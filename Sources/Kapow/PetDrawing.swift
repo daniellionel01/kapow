@@ -534,7 +534,9 @@ final class PetDrawing {
         }
         ctx.saveGState()
         pose()
-        headAndFace(skull, head, face, brain)
+        // Typing, she has eyes for her own screen only.
+        let look = brain.act == .type ? CGPoint(x: facing * 60, y: -32) : CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
+        headAndFace(skull, head, face, look: look, time: brain.time)
         ctx.restoreGState()
         if act == .dizzy {
             for i in 0..<3 {
@@ -659,7 +661,7 @@ final class PetDrawing {
         ctx.restoreGState()
     }
 
-    private func headAndFace(_ shape: CGPath, _ c: CGPoint, _ face: Face, _ brain: PetBrain) {
+    private func headAndFace(_ shape: CGPath, _ c: CGPoint, _ face: Face, look: CGPoint, time: Double) {
         fill(shape, PetDrawing.fur)
         halftone(shape, PetDrawing.furDark, towards: CGPoint(x: 0.45, y: -0.8), from: 0.12)
         halftone(shape, PetDrawing.furLight, towards: CGPoint(x: -0.5, y: 0.85), from: 0.42)
@@ -685,7 +687,7 @@ final class PetDrawing {
                 fill(oval(CGPoint(x: small.x - 0.9 * k, y: small.y + 1.1 * k), 1.1 * k, 1.1 * k), ComicBurst.white)
             }
         }
-        eyes(face, brain)
+        eyes(face, look: look, time: time)
         mouth(face)
         ctx.restoreGState()
     }
@@ -698,13 +700,11 @@ final class PetDrawing {
         return p
     }
 
-    private func eyes(_ face: Face, _ brain: PetBrain) {
+    private func eyes(_ face: Face, look: CGPoint, time: Double) {
         if clock > nextBlink + 0.11 {
             nextBlink = clock + (Int.random(in: 0..<4) == 0 ? 0.2 : .random(in: 1.8...4.6))
         }
         let blink = clock > nextBlink && face == .awake
-        // Typing, it has eyes for its own screen only.
-        let look = brain.act == .type ? CGPoint(x: facing * 60, y: -32) : CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
         let far = max(1, hypot(look.x, look.y)), reach = min(1, far / 60)
         for side in [-1, 1] as [CGFloat] {
             // The eye further round the head is narrower.
@@ -724,7 +724,7 @@ final class PetDrawing {
             if face == .dizzy {
                 let spiral = CGMutablePath()
                 for i in 0...26 {
-                    let a = CGFloat(i) * 0.55 - CGFloat(brain.time) * 9 * side, r = CGFloat(i) / 26 * rx * 0.86
+                    let a = CGFloat(i) * 0.55 - CGFloat(time) * 9 * side, r = CGFloat(i) / 26 * rx * 0.86
                     let p = CGPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r)
                     i == 0 ? spiral.move(to: p) : spiral.addLine(to: p)
                 }
@@ -843,6 +843,31 @@ final class PetDrawing {
             fill(oval(CGPoint(x: side * 3 * k, y: 1.5 * k), 2.6 * k, 2.8 * k), ComicBurst.palettes[0].dots, line: 1.2)
         }
         ctx.restoreGState()
+    }
+
+    /// Just the face, for a button.
+    enum Portrait: CaseIterable {
+        case awake, scared, dizzy, proud
+    }
+
+    func portrait(_ mood: Portrait) -> CGImage? {
+        ctx.clear(CGRect(x: -canvas / 2, y: -canvas / 2, width: canvas, height: canvas))
+        facing = 0
+        let brow = CGFloat.pi / 2
+        let skull = fluff(.zero, 22.5 * k, 19 * k, tufts: [(brow, 7 * k), (brow + 0.75, 3.5 * k), (brow - 0.75, 3.5 * k),
+                                                        (.pi + 0.35, 3.5 * k), (2 * .pi - 0.35, 3.5 * k)])
+        for (dx, color) in [(-2, ComicBurst.cyan), (2, ComicBurst.magenta), (0, ComicBurst.white)] as [(CGFloat, CGColor)] {
+            ctx.saveGState()
+            ctx.translateBy(x: dx * k, y: 0)
+            fill(skull, color)
+            stroke(skull, color, 7)
+            ctx.restoreGState()
+        }
+        nextBlink = .infinity
+        let face: Face = mood == .scared ? .scared : mood == .dizzy ? .dizzy : mood == .proud ? .proud : .awake
+        headAndFace(skull, .zero, face, look: CGPoint(x: 0, y: -30), time: 0)
+        let side = 62 * k * 2, middle = canvas
+        return ctx.makeImage()?.cropping(to: CGRect(x: middle - side / 2, y: middle - side / 2, width: side, height: side))
     }
 
     // MARK: What flies off it

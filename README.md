@@ -49,13 +49,29 @@ keep an eye on what you're waiting for. Your apps get no clicks until you press 
 
 ![Bubble wrap](docs/bubbles.png)
 
-To be told when the wait is over, end a command with:
+### Minesweeper
+
+Press **⌃⌥M** for a board over whatever you're doing. Only the board takes clicks, so you can keep working. Drag it by its
+top.
+
+- **Right-click or hold** a tile to flag it. Control-click works too.
+- **Click a number** with all its flags around it to open the rest.
+- **Click the spider's face** or press space for a new game, and **1**, **2** or **3** for easy, normal or hard.
+- **Esc** closes it.
+
+If the desk pet is out, she sits on top of the board and watches.
+
+![Minesweeper](docs/minesweeper.png)
+
+### When the wait is over
+
+End a command with this:
 
 ```sh
 npm run build; open -g kapow://done
 ```
 
-That closes the bubble wrap and bursts DONE! across the screen. `kapow://done/SHIPPED!` says something else.
+It bursts DONE! across the screen, and closes the bubble wrap. `kapow://done/SHIPPED!` says something else.
 
 ### Settings
 

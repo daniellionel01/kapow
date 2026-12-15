@@ -12,13 +12,14 @@ struct Shortcut: Equatable {
     static let loupeDefault = Shortcut(keyCode: UInt32(kVK_ANSI_Z), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥Z")
     static let whiteboardDefault = Shortcut(keyCode: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥W")
     static let bubblesDefault = Shortcut(keyCode: UInt32(kVK_ANSI_B), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥B")
+    static let minesDefault = Shortcut(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥M")
     static let petDefault = Shortcut(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥P")
     static let toolbarDefault = Shortcut(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥T")
 }
 
 /// The global shortcuts, each saved and registered on its own.
 enum ShortcutKind: CaseIterable {
-    case toggle, clear, loupe, whiteboard, toolbar, pet, bubbles
+    case toggle, clear, loupe, whiteboard, toolbar, pet, bubbles, mines
 
     /// What the shortcut does, to finish "the shortcut to …".
     var job: String {
@@ -30,6 +31,7 @@ enum ShortcutKind: CaseIterable {
         case .toolbar: return "hide or show the toolbar"
         case .pet: return "call the desk pet or send it home"
         case .bubbles: return "open or close the bubble wrap"
+        case .mines: return "open or close Minesweeper"
         }
     }
 
@@ -42,6 +44,7 @@ enum ShortcutKind: CaseIterable {
         case .toolbar: return .toolbarDefault
         case .pet: return .petDefault
         case .bubbles: return .bubblesDefault
+        case .mines: return .minesDefault
         }
     }
 }
@@ -146,6 +149,7 @@ enum Preferences {
         case toolbarShortcut = "shortcut.toolbar"
         case petShortcut = "shortcut.pet"
         case bubblesShortcut = "shortcut.bubbles"
+        case minesShortcut = "shortcut.mines"
         case pointerSize, showShadow, fadeSeconds, penSize, trailDelay, trailSpeed, swingHeight, tapRing, screenshotFolder
         case handSound = "sound.hands"
         case tapSound, interactKeepsHand, pointerMode, turnOnAtLaunch, doubleShiftClickThrough, interactKey
@@ -153,7 +157,7 @@ enum Preferences {
         case restFade, restFadeSeconds, handInScreenshots, textFont, shapeTool, whiteboardStyle, showShortcuts
         case hideWhileScrolling
         case loupeMagnification, loupeSize
-        case showStick, deskPet, petSize, petEnergy
+        case showStick, deskPet, petSize, petEnergy, minesLevel
         case comicEffects, comicStrength, comicWords, universeGlitch, webSwing, swingEffort
     }
 
@@ -229,6 +233,25 @@ enum Preferences {
         set { set(newValue, .deskPet) }
     }
 
+    static var minesShortcut: Shortcut {
+        get { loadShortcut(.minesShortcut) ?? .minesDefault }
+        set { saveShortcut(newValue, .minesShortcut) }
+    }
+
+    static var minesLevel: MinesLevel {
+        get { defaults.string(forKey: Key.minesLevel.rawValue).flatMap(MinesLevel.init(rawValue:)) ?? .easy }
+        set { set(newValue.rawValue, .minesLevel) }
+    }
+
+    /// The quickest win in seconds, if there was one.
+    static func minesBest(_ level: MinesLevel) -> Int? {
+        defaults.object(forKey: "minesBest." + level.rawValue) as? Int
+    }
+
+    static func setMinesBest(_ seconds: Int, _ level: MinesLevel) {
+        defaults.set(seconds, forKey: "minesBest." + level.rawValue)
+    }
+
     static var petSize: PetSize {
         get { defaults.string(forKey: Key.petSize.rawValue).flatMap(PetSize.init(rawValue:)) ?? .medium }
         set { set(newValue.rawValue, .petSize) }
@@ -248,6 +271,7 @@ enum Preferences {
         case .toolbar: return toolbarShortcut
         case .pet: return petShortcut
         case .bubbles: return bubblesShortcut
+        case .mines: return minesShortcut
         }
     }
 
@@ -260,6 +284,7 @@ enum Preferences {
         case .toolbar: toolbarShortcut = s
         case .pet: petShortcut = s
         case .bubbles: bubblesShortcut = s
+        case .mines: minesShortcut = s
         }
     }
 
