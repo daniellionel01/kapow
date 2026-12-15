@@ -326,8 +326,8 @@ final class ComicBurst {
             radius = unit * 92
             frameCount = 9
             wordPath = ComicBurst.lettering("FWIP!", size: unit * 40, maxWidth: bounds.width * 0.6)
-            silk = SilkLayer(unit: unit * 1.5)
-            let n = 11
+            silk = SilkLayer(unit: unit * 1.35)
+            let n = 10
             let turn = CGFloat.random(in: 0..<1)
             webAngles = (0..<n).map { i in
                 ((CGFloat(i) + turn + .random(in: -0.24...0.24)) / CGFloat(n) * 2 * .pi, .random(in: 0.8...1.15))
@@ -456,16 +456,16 @@ final class ComicBurst {
             self.silk?.show(nil)
             return
         }
-        let web = Silk(unit: unit * 1.5)
+        let web = Silk(unit: unit * 1.35)
         func at(_ i: Int, _ share: CGFloat) -> CGPoint {
             let spoke = webAngles[i % webAngles.count]
             return ComicBurst.polar(spoke.angle, r * share * spoke.length)
         }
         for i in webAngles.indices {
             web.thread(.zero, at(i, 1), width: 1.3 * thin)
-            web.fork(at(i, 1), from: .zero, width: 1.2 * thin, seed: i)
+            web.fork(at(i, 1), from: .zero, width: 0.9 * thin, seed: i)
         }
-        for (n, ring) in ([0.24, 0.45, 0.68, 0.92] as [CGFloat]).enumerated() {
+        for (n, ring) in ([0.28, 0.58, 0.92] as [CGFloat]).enumerated() {
             for i in webAngles.indices {
                 let a = at(i, ring), b = at(i + 1, ring), id = n * 20 + i
                 // Threads sag towards the middle between spokes, and some are laid double or tied together.
@@ -473,11 +473,11 @@ final class ComicBurst {
                 web.thread(a, bend, b, width: 0.85 * thin)
                 if n > 0, Silk.noise(id, 70) < 0.3 {
                     web.thread(a, CGPoint(x: bend.x * 0.84, y: bend.y * 0.84), b, width: 0.5 * thin)
-                } else if n > 1, Silk.noise(id, 70) > 0.8 {
+                } else if n > 0, Silk.noise(id, 70) > 0.8 {
                     let m = CGPoint(x: (a.x + b.x) * 0.45, y: (a.y + b.y) * 0.45)
                     web.thread(m, CGPoint(x: m.x * 0.72, y: m.y * 0.72), width: 0.5 * thin)
                 }
-                if n > 1, Silk.noise(id, 71) > 0.75 {
+                if n > 0, Silk.noise(id, 71) > 0.75 {
                     web.drop(a, 2.2 * unit * 1.5 * thin)
                 }
             }
