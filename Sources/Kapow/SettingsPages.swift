@@ -110,6 +110,9 @@ private struct GeneralPage: View {
                         MenuPicker(selection: model.binding({ Preferences.petEnergy }, { Preferences.petEnergy = $0 }),
                                    choices: PetEnergy.allCases.map { ($0.title, $0) })
                     }
+                    Row("A home at the top", detail: "She builds herself a hammock below the notch, to live and sleep in.") {
+                        SettingSwitch(isOn: model.binding({ Preferences.petHome }, { Preferences.petHome = $0 }))
+                    }
                 }
                 Row("Call her or send her home") {
                     ShortcutField(shortcut: Preferences.petShortcut, model: model) { model.applyShortcut($0, for: .pet) }

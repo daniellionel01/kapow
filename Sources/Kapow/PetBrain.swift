@@ -86,6 +86,12 @@ struct PetBrain {
         case tightrope
         /// Making a round web in mid-air, then running about on it.
         case build, lurk
+        /// Working on her home, hanging up flies there, and just being in it.
+        case furnish, stash, nest
+        /// Up in the notch, then looking out of it upside down.
+        case peek
+        /// Going in for good, as you sent her home.
+        case leave
         case spin, sleep
     }
 
@@ -190,6 +196,18 @@ struct PetBrain {
     /// Ends of the threads she's pulling on or walking along.
     private(set) var ropes: [CGPoint] = []
     private var base = CGPoint.zero
+    var home: PetHome?
+    /// Wrapped flies she has with her, on the way home.
+    private(set) var carrying = 0
+    /// How far she wants to get with the home this time.
+    private var homeGoal: CGFloat = 0
+    private var stay = 0.0
+    private var untilHome = 5.0
+    /// She's in, and everything's put away.
+    private(set) var gone = false
+    /// On her way in for good. Nothing stops her then.
+    private var leaving = false
+    var pointer: CGPoint { lastMouse }
     private var drop = (top: CGPoint.zero, from: CGFloat(0), low: CGFloat(0), catches: Int?.none)
     /// How many flies are in her belly. It goes down with time.
     private(set) var full = 0.0
@@ -260,7 +278,14 @@ struct PetBrain {
     var body: CGPoint { CGPoint(x: ground.x, y: ground.y + lift + height) }
     var airborne: Bool { act == .fly || act == .arrive || act == .bungee || dangling }
     /// On a thread or a web, with nothing under her to cast a shadow on.
-    var aloft: Bool { [.build, .lurk, .sling, .tightrope].contains(act) }
+    var aloft: Bool { [.build, .lurk, .sling, .tightrope, .furnish, .stash, .nest, .peek, .leave].contains(act) || atHome }
+    /// In her hammock.
+    var atHome: Bool {
+        guard let home = home, home.canRest, !dangling, height < 1 else {
+            return false
+        }
+        return hypot(ground.x - home.seat.x, ground.y - home.seat.y) < 16 * size
+    }
     var dangling: Bool { act == .held || pin != nil }
     /// Asleep or put somewhere, she doesn't come along to another display.
     var staysPut: Bool { act == .sleep || dangling }
@@ -279,15 +304,20 @@ struct PetBrain {
         flight.map { CGFloat(min(1, time / $0.duration)) } ?? 0
     }
 
-    init(in bounds: CGRect, mouse: CGPoint, size: CGFloat = 1.2) {
+    init(in bounds: CGRect, mouse: CGPoint, size: CGFloat = 1.2, home: PetHome? = nil) {
         self.bounds = bounds
         self.size = size
         lastMouse = mouse
         gaze = mouse
-        let x = min(max(mouse.x + 170, bounds.minX + 90), bounds.maxX - 90)
+        let x = home?.center ?? min(max(mouse.x + 170, bounds.minX + 90), bounds.maxX - 90)
+        self.home = home
         ground = CGPoint(x: x, y: bounds.maxY + 50)
         threadFrom = CGPoint(x: x, y: bounds.maxY)
         landing = min(max(mouse.y - 60, bounds.minY + 60), bounds.maxY - 260)
+        if home != nil, abs(x - mouse.x) < 90 {
+            // Not on top of what you're pointing at.
+            landing = bounds.maxY - 260
+        }
     }
 
     private mutating func enter(_ new: Act) {
@@ -549,6 +579,8 @@ struct PetBrain {
             ledge = perch
         } else if f.then == .lurk {
             net?.jolt = (0, 1)
+        } else if [.nest, .furnish, .stash].contains(f.then) {
+            home?.shake(1)
         }
     }
 
@@ -653,6 +685,16 @@ struct PetBrain {
             build(dt)
         case .lurk:
             lurk(dt)
+        case .furnish:
+            furnish(dt)
+        case .stash:
+            stash(dt)
+        case .nest:
+            nest(dt)
+        case .peek:
+            peek(dt)
+        case .leave:
+            leave(dt)
         case .spin:
             web?.spun += CGFloat(dt) * 360 * size
             if let web = web {
@@ -670,6 +712,8 @@ struct PetBrain {
         case .sleep:
             if let pin = pin {
                 dangle(dt, from: pin, drag: 0.8)
+            } else if let home = home, home.canRest, hypot(ground.x - home.seat.x, ground.y - home.seat.y) < 60 * size {
+                settle(at: CGPoint(x: home.seat.x, y: home.seat.y + lift), dt)
             } else if let web = web {
                 settle(at: web.hub, dt)
             }
@@ -678,6 +722,13 @@ struct PetBrain {
             }
             // Only you can wake her, and it has to be her you click: she sleeps through the rest.
             stirred = max(0, stirred - dt)
+        }
+        if var h = home {
+            h.update(dt, occupied: atHome)
+            if act != .leave {
+                h.shown = min(1, h.shown + CGFloat(dt) / 0.9)
+            }
+            home = h
         }
         if let w = web, !onWeb {
             web?.leave(for: w.empty + dt)
@@ -693,6 +744,10 @@ struct PetBrain {
             if let web = net, empty > web.keepFor {
                 net = nil
             }
+        }
+        if ground.y > bounds.maxY - lift, [.sit, .enjoy, .dance, .panic, .dizzy, .look, .wave, .type, .stretch, .preen, .crouch, .stalk, .munch].contains(act) {
+            // Something came up while she was in the notch, and there's nothing to stand on up there.
+            perform([.drop(nil)], then: .sit)
         }
         let after = body, step = CGFloat(max(dt, 0.001))
         velocity = CGVector(dx: (after.x - before.x) / step, dy: (after.y - before.y) / step)
@@ -712,7 +767,7 @@ struct PetBrain {
         }
         keyHeat = min(6, max(0, keyHeat - dt * 1.5) + Double(keys))
         stillFor = moved > 1 || keys > 0 ? 0 : stillFor + dt
-        if act != .look, act != .stalk, act != .crouch, act != .cast, act != .lurk, act != .tightrope {
+        if act != .look, act != .stalk, act != .crouch, act != .cast, act != .lurk, act != .tightrope, act != .peek, act != .furnish {
             gaze = mouse
         }
 
@@ -762,6 +817,17 @@ struct PetBrain {
         }
         if let seat = seat() {
             climb(onto: seat)
+            return
+        }
+        if carrying > 0 {
+            goHome(to: .stash)
+            return
+        }
+        // A new home can't wait.
+        untilHome -= dt
+        if let h = home, !h.canRest, untilHome < 0, keyHeat < 1 {
+            untilHome = 45
+            goHome(to: .furnish)
             return
         }
         // It waits for the pointer to settle a little before it comes along.
@@ -826,7 +892,7 @@ struct PetBrain {
                 && l.frame.maxX > bounds.minX + 120 && l.frame.minX < bounds.maxX - 120
         }
         let playmate = away > 130 && away < 460 && stillFor < 3
-        let odds: [Double] = [1.2, 0.8, 1, 0.6, 1.2, 2, playmate ? 3 : 0, seat == nil ? 0 : 2.5, 3, 2.5, net == nil ? 2 : 0, 2.2, 2.2, 1]
+        let odds: [Double] = [1.2, 0.8, 1, 0.6, 1.2, 2, playmate ? 3 : 0, seat == nil ? 0 : 2.5, 3, 2.5, net == nil ? 2 : 0, 2.2, 2.2, 1, home == nil ? 0 : home?.finished == true ? 3.5 : 6]
         // Nothing she did a moment ago.
         let allowed = odds.enumerated().map { lastIdeas.contains($0.offset) ? 0 : $0.element }
         var pick = Double.random(in: 0..<allowed.reduce(0, +)), idea = 0
@@ -849,7 +915,8 @@ struct PetBrain {
         case 10: relax()
         case 11: enterSling()
         case 12: walkTheLine()
-        default: enter(.preen)
+        case 13: enter(.preen)
+        default: visitHome()
         }
     }
 
@@ -1105,6 +1172,10 @@ struct PetBrain {
     }
 
     mutating func nap() {
+        if let h = home {
+            goHome(to: h.canRest ? .nest : .furnish)
+            return
+        }
         if let w = web, w.done {
             web?.empty = 0
             travel(to: CGPoint(x: w.hub.x, y: w.hub.y - lift), then: .sleep)
@@ -1114,6 +1185,178 @@ struct PetBrain {
         let corner = CGPoint(x: side < 0 ? bounds.minX : bounds.maxX, y: bounds.maxY)
         web = PetWeb(corner: corner, side: side, reach: 185 * size)
         travel(to: CGPoint(x: corner.x - side * 10, y: corner.y - lift), then: .spin)
+    }
+
+    // MARK: At home
+
+    private mutating func goHome(to end: Act) {
+        guard let h = home else {
+            return
+        }
+        // Sent off in the middle of a leap, she goes from where she is.
+        ground.y += height
+        height = 0
+        homeGoal = h.canRest ? min(1, h.built + 0.2) : h.restful + 0.01
+        guard !calm else {
+            enter(.walk)
+            goal = (h.seat, end)
+            return
+        }
+        perform([.zip(h.seat)], then: end)
+    }
+
+    /// Does something about the house, or just enjoys it.
+    mutating func visitHome() {
+        guard let h = home, !leaving, ![.held, .arrive, .peek].contains(act) else {
+            return
+        }
+        goHome(to: !h.finished ? .furnish : h.notched && !calm && Int.random(in: 0..<3) == 0 ? .peek : .nest)
+    }
+
+    /// Up into the notch, to look out of it.
+    mutating func look() {
+        guard home?.notched == true, !calm, !leaving else {
+            return
+        }
+        goHome(to: .peek)
+    }
+
+    private mutating func furnish(_ dt: Double) {
+        guard let h = home else {
+            enter(.sit)
+            return
+        }
+        guard let tip = home?.spin(CGFloat(dt) * (h.canRest ? 115 : 210) * size) else {
+            return
+        }
+        // She stays below the menu bar, whatever she's fixing up there.
+        go(to: CGPoint(x: tip.x, y: min(tip.y, bounds.maxY - 24 * size) - lift), pace: 900 * size, dt)
+        gaze = CGPoint(x: tip.x + (tip.x < h.center ? -40 : 40), y: tip.y + 30)
+        if h.built >= homeGoal || h.finished {
+            if h.finished {
+                onEvent?(.word("HOME!"))
+                onEvent?(.confetti)
+            }
+            enter(.nest)
+        }
+    }
+
+    private mutating func stash(_ dt: Double) {
+        guard let h = home, h.canRest else {
+            enter(home == nil ? .sit : .furnish)
+            return
+        }
+        go(to: h.seat, pace: 500 * size, dt)
+        guard time > 0.55 else {
+            return
+        }
+        if carrying > 0 {
+            carrying -= 1
+            home?.larder = min(PetHome.larderRoom, h.larder + 1)
+            home?.shake(0.6)
+            onEvent?(.zip)
+            time = 0.1
+        } else {
+            enter(.nest)
+        }
+    }
+
+    private mutating func nest(_ dt: Double) {
+        guard let h = home, h.canRest else {
+            enter(.sit)
+            return
+        }
+        if time <= dt * 1.5 {
+            stay = .random(in: 7...16)
+        }
+        go(to: h.seat, pace: 420 * size, dt)
+        if chewing > 0 {
+            chewing = max(0, chewing - dt)
+            return
+        }
+        if let b = nearestBug() {
+            go(after: b)
+        } else if seat() != nil, stillFor < 3 {
+            enter(.sit)
+        } else if h.larder > 0, full < 0.6, time > 2.5 {
+            // That's what it's there for.
+            home?.larder = h.larder - 1
+            full += 1
+            chewing = 1.6
+            onEvent?(.nom)
+        } else if stillFor > PetBrain.napAfter {
+            enter(.sleep)
+        } else if time > stay, stillFor < 3 {
+            travel(to: beside(lastMouse), then: .sit)
+        }
+    }
+
+    /// When she comes back out, in seconds after going up into the notch.
+    static let peeksAt = 1.7
+
+    private mutating func peek(_ dt: Double) {
+        guard let h = home, h.notched else {
+            enter(.nest)
+            return
+        }
+        let up = bounds.maxY + 52 * size, out = bounds.maxY - 21 * size
+        let x = h.center + (time < 0.9 ? 0 : 34 * size * CGFloat(sin(Double(Int(time / 1.45)) * 2.4)))
+        let y = time < PetBrain.peeksAt ? up : time < 5.4 ? out + 4 * size * CGFloat(sin(time * 2.3)) : up
+        let ease = CGFloat(1 - exp(-dt * (time < PetBrain.peeksAt ? 7 : 9)))
+        // Sideways only while she's out of sight, or a little at a time.
+        ground.x += (x - ground.x) * ease * (body.y > bounds.maxY + 30 * size ? 1 : 0.35)
+        ground.y += (y - lift - ground.y) * ease
+        gaze = time < 3.2 ? CGPoint(x: body.x + 220 * CGFloat(sin(time * 4)), y: body.y - 60) : lastMouse
+        if time - dt <= 3.4, time > 3.4 {
+            onEvent?(.word(["BOO!", "PSST!", "ALL CLEAR?"].randomElement()!))
+        }
+        if time > 6 {
+            ground.x = h.center
+            perform([.drop(nil)], then: .sit)
+        }
+    }
+
+    /// Back up, quickly.
+    private mutating func duck() {
+        guard time > PetBrain.peeksAt, time < 5.2 else {
+            return
+        }
+        onEvent?(.word(["EEP!", "!"].randomElement()!))
+        time = 5.4
+    }
+
+    /// You sent her home. Everything goes in with her.
+    mutating func sendHome() {
+        guard home != nil, !calm else {
+            gone = true
+            return
+        }
+        bugs = []
+        prey = nil
+        catching = []
+        pouncing = false
+        goHome(to: .leave)
+        leaving = true
+    }
+
+    mutating func comeBack() {
+        leaving = false
+        if act == .leave {
+            perform([.drop(nil)], then: .sit)
+        } else if planEnd == .leave {
+            planEnd = .sit
+            flight?.then = .sit
+        }
+        gone = false
+    }
+
+    private mutating func leave(_ dt: Double) {
+        ground.y += (bounds.maxY + 60 * size - ground.y) * CGFloat(1 - exp(-dt * 7))
+        if time > 0.35 {
+            let shown = home?.shown ?? 0
+            home?.shown = max(0, shown - CGFloat(dt) / 0.6)
+        }
+        gone = time > 1
     }
 
     private mutating func wake(_ dt: Double, after enough: Double) {
@@ -1150,6 +1393,9 @@ struct PetBrain {
 
     /// Lets one go where you say. She does the rest.
     mutating func feed(at p: CGPoint) {
+        guard !leaving else {
+            return
+        }
         guard bugs.count < PetBrain.mostBugs else {
             return
         }
@@ -1408,6 +1654,13 @@ struct PetBrain {
     private mutating func eat(_ id: Int) {
         bugs.removeAll { $0.id == id }
         prey = nil
+        if let h = home, full > 2.5, h.larder + carrying < PetHome.larderRoom {
+            // Enough for now. This one gets wrapped up.
+            carrying += 1
+            onEvent?(.zip)
+            onEvent?(.word(["LATER!", "TO GO!", "SAVED!"].randomElement()!))
+            return
+        }
         full = min(7, full + 1)
         onEvent?(.nom)
         if full > 4.5, !burped {
@@ -1562,6 +1815,9 @@ struct PetBrain {
 
     /// You took hold of her.
     mutating func grab() {
+        guard !leaving else {
+            return
+        }
         prey = nil
         catching = []
         pouncing = false
@@ -1595,7 +1851,14 @@ struct PetBrain {
 
     /// A click on her.
     mutating func tap() {
+        guard !leaving else {
+            return
+        }
         switch act {
+        case .peek:
+            duck()
+        case .leave:
+            break
         case .sleep:
             poke()
         case .hang:
@@ -1611,7 +1874,7 @@ struct PetBrain {
             if calm {
                 enter(.enjoy)
             } else {
-                leap(to: ground, height: 58 * size, then: .enjoy)
+                leap(to: CGPoint(x: min(max(ground.x, bounds.minX + 30), bounds.maxX - 30), y: ground.y), height: 58 * size, then: .enjoy)
             }
             loved = true
         }
@@ -1621,12 +1884,14 @@ struct PetBrain {
 
     /// A click somewhere else on the screen. She minds the big ones nearby.
     mutating func click(at p: CGPoint, level: Int) {
-        guard act != .arrive, act != .fly, act != .held else {
+        guard !leaving, act != .arrive, act != .fly, act != .held else {
             return
         }
         let distance = hypot(p.x - body.x, p.y - body.y)
         let scary: CGFloat = level == 5 ? 700 : level == 4 ? 380 : level == 3 ? 160 : 0
-        if distance < scary {
+        if distance < scary, act == .peek {
+            duck()
+        } else if distance < scary {
             prey = nil
             catching = []
             pouncing = false
@@ -1645,12 +1910,17 @@ struct PetBrain {
                 // Cornered: over the top of it.
                 to = inside(CGPoint(x: p.x + (p.x - ground.x) / away * far, y: p.y))
             }
+            if level == 5, let h = home, h.notched, h.canRest, !calm {
+                // Nowhere's as safe as home.
+                perform([.zip(h.seat)], then: .peek)
+                return
+            }
             calm ? enter(.panic) : leap(to: to, height: 110, then: .panic)
         }
     }
 
     mutating func celebrate() {
-        guard act != .arrive, act != .fly, act != .held else {
+        guard !leaving, act != .arrive, act != .fly, act != .held else {
             return
         }
         prey = nil
@@ -1659,6 +1929,8 @@ struct PetBrain {
             enter(.hang)
             cheer = 4.2
             rope.speed.dx += 500
+        } else if act == .peek {
+            perform([.drop(nil)], then: .dance)
         } else {
             enter(.dance)
         }

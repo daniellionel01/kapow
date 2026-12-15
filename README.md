@@ -28,8 +28,8 @@ Put your own words in the bursts, like SHIPPED! or a teammate's name, in Setting
 
 Press **⌃⌥P** for an ink spider who lives on your screen. She follows the pointer: on foot when it's near, on a thread when
 it's far. By herself she swings across the screen, hangs upside down from the top of it, walks a tightrope, builds webs and
-jumps about on them, does backflips, dances, and sits on top of your windows. When you stop for a while she spins a web in a
-corner and goes to sleep.
+jumps about on them, does backflips, dances, and sits on top of your windows. When you stop for a while she goes home to
+sleep.
 
 - **Drag her** anywhere and she stays there, hanging on a thread. Click her and she follows you again.
 - **Wake her** when she's asleep: click her. The first click only gets a grumble.
@@ -40,8 +40,16 @@ corner and goes to sleep.
 - **Circle her** with the pointer and she gets dizzy.
 - **Set off a big hit** nearby and she runs.
 
-She works with the pointer off too. Only clicks on her go to her, the rest of the screen works as always. Her size and
-energy are in the settings.
+**Her home** is a hammock below the notch, or below the middle of the menu bar on a screen without one. She builds it
+herself over a few visits: first something to lie in, then the web around it, then flags and a lamp that's on when she's in.
+When she's full, she wraps up the flies she catches and hangs them there for later. Sometimes she climbs into the notch and
+looks out of it upside down. It goes see-through when you move the pointer over it, and clicks go through it. Press **⌃⌥P**
+again and she takes it all in with her. `open -g kapow://pet/home` sends her there for a visit.
+
+![Her home](docs/home.png)
+
+She works with the pointer off too. Only clicks on her go to her, the rest of the screen works as always. Her size, her
+energy and her home are in the settings.
 
 ![The desk pet](docs/pet.gif)
 

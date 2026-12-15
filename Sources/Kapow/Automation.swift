@@ -11,6 +11,7 @@ final class Automation {
     var onBubbles: (() -> Void)?
     var onMines: (() -> Void)?
     var onFeed: (() -> Void)?
+    var onHome: (() -> Void)?
     /// The wait is over: what to announce.
     var onDone: ((String) -> Void)?
 
@@ -65,6 +66,7 @@ final class Automation {
             switch argument {
             case "on": Preferences.deskPet = true
             case "off": Preferences.deskPet = false
+            case "home": onHome?()
             default: Preferences.deskPet.toggle()
             }
         case "settings":

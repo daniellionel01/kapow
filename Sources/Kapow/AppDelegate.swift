@@ -198,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mines.onBoom = { [weak self] in self?.pet.click(at: $0, level: 5) }
         automation.onMines = { [weak self] in self?.toggleMines() }
         automation.onFeed = { [weak self] in self?.feedPet() }
+        automation.onHome = { [weak self] in self?.pet.visitHome() }
         automation.onBubbles = { [weak self] in self?.toggleBubbles() }
         automation.onDone = { [weak self] word in
             self?.bubbles.close()
