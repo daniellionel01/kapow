@@ -146,7 +146,7 @@ enum Preferences {
         case hideWhileScrolling
         case loupeMagnification, loupeSize
         case showStick
-        case comicEffects, comicStrength, comicWords, universeGlitch, webSwing
+        case comicEffects, comicStrength, comicWords, universeGlitch, webSwing, swingEffort
     }
 
     /// Registers the defaults that aren't false or empty the first time a setting is read.
@@ -257,6 +257,11 @@ enum Preferences {
     static var webSwing: Bool {
         get { bool(.webSwing) }
         set { set(newValue, .webSwing) }
+    }
+
+    static var swingEffort: SwingEffort {
+        get { defaults.string(forKey: Key.swingEffort.rawValue).flatMap(SwingEffort.init(rawValue:)) ?? .normal }
+        set { set(newValue.rawValue, .swingEffort) }
     }
 
     /// Now and then, one of the biggest hits turns the hand into another one for a moment.
