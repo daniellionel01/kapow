@@ -63,6 +63,63 @@ if CommandLine.arguments.contains("--comic-test") {
     exit(0)
 }
 
+// Plays out a scene with the desk pet and renders moments of it: arriving, walking, sitting, being petted,
+// startled, and asleep. Prints its mood as it changes.
+if CommandLine.arguments.contains("--pet-test") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 900, height: 600), bounds = CGRect(origin: .zero, size: size)
+    let shots = [0.5, 2.0, 2.6, 5.0, 7.3, 8.75, 45]
+    let cell = CGSize(width: 260, height: 220)
+    let ctx = CGContext.rgba(width: Int(cell.width) * shots.count * 2, height: Int(cell.height) * 2)!
+    ctx.scaleBy(x: 2, y: 2)
+    func mouse(_ t: Double) -> CGPoint {
+        switch t {
+        case ..<1.6: return CGPoint(x: 560, y: 330)
+        case ..<3.2: return CGPoint(x: 560 - (t - 1.6) * 290, y: 330 - (t - 1.6) * 60)
+        case ..<6: return CGPoint(x: 96, y: 234)
+        default: return CGPoint(x: 96, y: 234)
+        }
+    }
+    var brain = PetBrain(in: bounds, mouse: mouse(0))
+    let drawing = PetDrawing()
+    brain.onEvent = { drawing.show($0) }
+    drawing.reset(to: brain)
+    var column = 0, mood: PetBrain.Mood?
+    for i in 0..<(30 * 62) {
+        let t = Double(i) / 30
+        // From six to seven and a half seconds, stroke it; then a big hit next to it; at the end, use the mouse again.
+        var p = mouse(t)
+        if t > 6, t < 7.5 {
+            p = CGPoint(x: brain.position.x + 14 * sin(t * 12), y: brain.position.y)
+        } else if t > 50 {
+            p.x += (t - 50) * 120
+        }
+        if i == Int(8.6 * 30) {
+            brain.click(at: CGPoint(x: brain.position.x - 60, y: brain.position.y - 20), level: 4)
+        }
+        brain.update(1.0 / 30, mouse: p)
+        drawing.draw(brain, mouse: p, 1.0 / 30)
+        if brain.mood != mood {
+            mood = brain.mood
+            print(String(format: "%5.1f s  %@ at %.0f,%.0f", t, "\(brain.mood)", brain.position.x, brain.position.y))
+        }
+        guard column < shots.count, t >= shots[column] else {
+            continue
+        }
+        ctx.saveGState()
+        ctx.translateBy(x: CGFloat(column) * cell.width, y: 0)
+        ctx.clip(to: CGRect(origin: .zero, size: cell))
+        ctx.setFillColor(CGColor(gray: column % 2 == 0 ? 0.95 : 0.13, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: cell))
+        ctx.translateBy(x: cell.width / 2 - brain.position.x, y: cell.height / 2 - brain.position.y)
+        drawing.layer.render(in: ctx)
+        ctx.restoreGState()
+        column += 1
+    }
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--pet-test") ?? "/tmp/pet.png")
+    exit(0)
+}
+
 // Flicks the pointer across a screen and renders the swing. Also prints how quick a move has to be at each
 // setting, and how soon the hand is back on the pointer.
 if CommandLine.arguments.contains("--swing-test") {

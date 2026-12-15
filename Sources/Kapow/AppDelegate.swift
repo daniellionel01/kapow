@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clearItem: NSMenuItem?
     private var soundItem: NSMenuItem?
     private var toolbarItem: NSMenuItem?
+    private var petItem: NSMenuItem?
+    private let pet = Pet()
     private var hotKeys: [ShortcutKind: UInt32] = [:]
     private lazy var automation = Automation(overlay: overlay) { [weak self] in
         self?.openSettings()
@@ -50,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         setupStatusItem()
         setupSettings()
+        setupPet()
         registerHotKeys()
 
         overlay.onNeedsPermission = { [weak self] in
@@ -104,6 +107,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(sound)
         menu.addItem(toolbar)
         menu.addItem(.separator())
+        let pet = NSMenuItem(title: "", action: #selector(togglePet), keyEquivalent: "")
+        petItem = pet
+        menu.addItem(pet)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Kapow", action: #selector(quit), keyEquivalent: "q"))
@@ -137,6 +144,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main, using: refresh)
         center.addObserver(forName: NSWindow.didChangeScreenNotification, object: nil, queue: .main, using: refresh)
         center.addObserver(forName: NSWindow.didChangeBackingPropertiesNotification, object: nil, queue: .main, using: refresh)
+    }
+
+    private func setupPet() {
+        pet.play = { [weak self] in self?.overlay.play($0) }
+        overlay.onHit = { [weak self] p, level in self?.pet.click(at: p, level: level) }
+        pet.setOut(Preferences.deskPet)
+        NotificationCenter.default.addObserver(forName: Preferences.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.pet.setOut(Preferences.deskPet)
+        }
+    }
+
+    @objc private func togglePet() {
+        Preferences.deskPet.toggle()
     }
 
     private func setupSettings() {
@@ -186,6 +206,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clearItem?.title = "Clear Drawing    \(Preferences.clearShortcut.display)"
         soundItem?.state = overlay.soundOn ? .on : .off
         toolbarItem?.state = overlay.toolbarShown ? .on : .off
+        petItem?.title = "Desk Pet    \(Preferences.petShortcut.display)"
+        petItem?.state = Preferences.deskPet ? .on : .off
         permissionItem?.isHidden = AXIsProcessTrusted()
     }
 
@@ -224,6 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.activate()
             overlay.toggleWhiteboard()
         case .toolbar: overlay.toggleToolbar()
+        case .pet: togglePet()
         }
     }
 

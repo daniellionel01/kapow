@@ -97,6 +97,14 @@ private struct GeneralPage: View {
                     ShortcutField(shortcut: Preferences.toolbarShortcut, model: model) { model.applyShortcut($0, for: .toolbar) }
                 }
             }
+            Card(title: "Company") {
+                Row("Desk pet", detail: "A small ink spider that follows the pointer, naps when you stop and likes being petted. It works with the pointer off too.") {
+                    SettingSwitch(isOn: model.binding({ Preferences.deskPet }, { Preferences.deskPet = $0 }))
+                }
+                Row("Call it or send it home") {
+                    ShortcutField(shortcut: Preferences.petShortcut, model: model) { model.applyShortcut($0, for: .pet) }
+                }
+            }
             if let error = model.shortcutError {
                 Text(error).font(.system(size: 12)).foregroundColor(.red)
             }

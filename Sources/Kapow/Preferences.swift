@@ -11,12 +11,13 @@ struct Shortcut: Equatable {
     static let clearDefault = Shortcut(keyCode: UInt32(kVK_ANSI_X), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥X")
     static let loupeDefault = Shortcut(keyCode: UInt32(kVK_ANSI_Z), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥Z")
     static let whiteboardDefault = Shortcut(keyCode: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥W")
+    static let petDefault = Shortcut(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥P")
     static let toolbarDefault = Shortcut(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥T")
 }
 
 /// The global shortcuts, each saved and registered on its own.
 enum ShortcutKind: CaseIterable {
-    case toggle, clear, loupe, whiteboard, toolbar
+    case toggle, clear, loupe, whiteboard, toolbar, pet
 
     /// What the shortcut does, to finish "the shortcut to …".
     var job: String {
@@ -26,6 +27,7 @@ enum ShortcutKind: CaseIterable {
         case .loupe: return "turn the loupe on or off"
         case .whiteboard: return "open or close the whiteboard"
         case .toolbar: return "hide or show the toolbar"
+        case .pet: return "call the desk pet or send it home"
         }
     }
 
@@ -36,6 +38,7 @@ enum ShortcutKind: CaseIterable {
         case .loupe: return .loupeDefault
         case .whiteboard: return .whiteboardDefault
         case .toolbar: return .toolbarDefault
+        case .pet: return .petDefault
         }
     }
 }
@@ -138,6 +141,7 @@ enum Preferences {
         case loupeShortcut = "shortcut.loupe"
         case whiteboardShortcut = "shortcut.whiteboard"
         case toolbarShortcut = "shortcut.toolbar"
+        case petShortcut = "shortcut.pet"
         case pointerSize, showShadow, fadeSeconds, penSize, trailDelay, trailSpeed, swingHeight, tapRing, screenshotFolder
         case handSound = "sound.hands"
         case tapSound, interactKeepsHand, pointerMode, turnOnAtLaunch, doubleShiftClickThrough, interactKey
@@ -145,7 +149,7 @@ enum Preferences {
         case restFade, restFadeSeconds, handInScreenshots, textFont, shapeTool, whiteboardStyle, showShortcuts
         case hideWhileScrolling
         case loupeMagnification, loupeSize
-        case showStick
+        case showStick, deskPet
         case comicEffects, comicStrength, comicWords, universeGlitch, webSwing, swingEffort
     }
 
@@ -205,6 +209,17 @@ enum Preferences {
         set { saveShortcut(newValue, .toolbarShortcut) }
     }
 
+    static var petShortcut: Shortcut {
+        get { loadShortcut(.petShortcut) ?? .petDefault }
+        set { saveShortcut(newValue, .petShortcut) }
+    }
+
+    /// The little spider that lives on the screen. It works with the pointer off too.
+    static var deskPet: Bool {
+        get { bool(.deskPet) }
+        set { set(newValue, .deskPet) }
+    }
+
     static func shortcut(_ kind: ShortcutKind) -> Shortcut {
         switch kind {
         case .toggle: return toggleShortcut
@@ -212,6 +227,7 @@ enum Preferences {
         case .loupe: return loupeShortcut
         case .whiteboard: return whiteboardShortcut
         case .toolbar: return toolbarShortcut
+        case .pet: return petShortcut
         }
     }
 
@@ -222,6 +238,7 @@ enum Preferences {
         case .loupe: loupeShortcut = s
         case .whiteboard: whiteboardShortcut = s
         case .toolbar: toolbarShortcut = s
+        case .pet: petShortcut = s
         }
     }
 

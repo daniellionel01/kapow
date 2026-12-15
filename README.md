@@ -24,6 +24,16 @@ more.
 
 Put your own words in the bursts, like SHIPPED! or a teammate's name, in Settings → Appearance → Pointer.
 
+### Desk pet
+
+Press **⌃⌥P** for a small ink spider that lives on your screen. It follows the pointer, and when you stop for a while it
+climbs its thread for a nap. Stroke it or click it gently and it's happy. Set off a big hit nearby and it runs. It works
+with the pointer off too, and never gets in the way of a click.
+
+![The desk pet](docs/pet.png)
+
+### Settings
+
 The hand floats at the pointer like a cursor. To hold it on a stick from the bottom of the screen, as in TinyHand, turn
 that on in Settings → Appearance → Pointer.
 
