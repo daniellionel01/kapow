@@ -35,10 +35,10 @@ final class Pet {
     private var screenFrame = CGRect.zero
     private var elsewhereSince: TimeInterval?
     private var keyCount: UInt32 = 0
-    private var clickCount: UInt32 = 0
+    private var handle: Handle?
     var play: ((TapSoundChoice) -> Void)?
-    /// Whether `click(at:level:)` gets called for clicks at the moment.
-    var hearsClicks: () -> Bool = { false }
+    /// Where she takes clicks herself, so they shouldn't go anywhere else.
+    var frame: CGRect? { handle?.frame }
 
     var isOut: Bool { window != nil }
 
@@ -58,6 +58,18 @@ final class Pet {
         window = w
         arrive(on: screen)
         w.orderFrontRegardless()
+        let h = Handle()
+        h.onGrab = { [weak self] in
+            self?.brain?.grab()
+            self?.run(every: 1.0 / 30)
+        }
+        h.onRelease = { [weak self] in self?.brain?.release() }
+        h.onTap = { [weak self] in
+            self?.brain?.tap()
+            self?.run(every: 1.0 / 30)
+        }
+        h.orderFrontRegardless()
+        handle = h
         run(every: 1.0 / 30)
     }
 
@@ -66,6 +78,8 @@ final class Pet {
         timer = nil
         window?.orderOut(nil)
         window = nil
+        handle?.orderOut(nil)
+        handle = nil
         brain = nil
     }
 
@@ -92,7 +106,6 @@ final class Pet {
         applySettings()
         drawing.reset(to: new)
         keyCount = Pet.keysPressed()
-        clickCount = Pet.clicks()
         lastTick = ProcessInfo.processInfo.systemUptime
     }
 
@@ -112,10 +125,6 @@ final class Pet {
     /// How many keys were pressed since the Mac started. Only the number: which ones, it can't tell.
     private static func keysPressed() -> UInt32 {
         CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
-    }
-
-    private static func clicks() -> UInt32 {
-        CGEventSource.counterForEventType(.hidSystemState, eventType: .leftMouseDown)
     }
 
     /// The front window, if it isn't hidden behind another.
@@ -155,8 +164,8 @@ final class Pet {
         let now = ProcessInfo.processInfo.systemUptime
         // It follows you to another display, but only once you've settled there. The same goes for a display
         // that was unplugged or resized.
-        // Asleep, she stays where she is, as long as that display is there.
-        let sleepsOn = brain?.act == .sleep && NSScreen.screens.contains { $0.frame == screenFrame }
+        // Asleep or put somewhere, she stays where she is, as long as that display is there.
+        let sleepsOn = brain?.staysPut == true && NSScreen.screens.contains { $0.frame == screenFrame }
         if let screen = NSScreen.underMouse, screen.frame != screenFrame, !sleepsOn {
             let since = elsewhereSince ?? now
             elsewhereSince = since
@@ -173,30 +182,24 @@ final class Pet {
         let keys = Pet.keysPressed(), pressed = min(6, Int(keys &- keyCount))
         keyCount = keys
         brain?.update(dt, mouse: mouse, keys: pressed)
-        // Clicks come from the pointer, but waking her has to work with that off too.
-        let clicks = Pet.clicks()
-        if clicks != clickCount {
-            clickCount = clicks
-            if let b = brain, b.act == .sleep, !hearsClicks(), hypot(mouse.x - b.body.x, mouse.y - b.body.y) < 46 * b.size {
-                brain?.poke()
-            }
-        }
         guard let brain = brain else {
             return
         }
         drawing.draw(brain, dt)
+        handle?.follow(CGPoint(x: screenFrame.minX + brain.body.x, y: screenFrame.minY + brain.body.y), size: brain.size)
         // Animated on twos, like the rest of the comic effects, unless it's going somewhere. A sleeping pet
         // barely moves.
         switch brain.act {
         case .sleep: run(every: 1.0 / 8)
-        case .walk, .fly, .arrive: run(every: 1.0 / 30)
+        case .walk, .fly, .arrive, .held: run(every: 1.0 / 30)
+        case .hang where hypot(brain.velocity.dx, brain.velocity.dy) > 60: run(every: 1.0 / 30)
         default: run(every: 1.0 / 15)
         }
     }
 
     /// A click at a point in screen coordinates.
     func click(at p: CGPoint, level: Int) {
-        guard screenFrame.contains(p) else {
+        guard screenFrame.contains(p), frame?.contains(p) != true else {
             return
         }
         brain?.click(at: local(p), level: level)
@@ -204,5 +207,68 @@ final class Pet {
 
     func celebrate() {
         brain?.celebrate()
+    }
+}
+
+/// An invisible patch over the pet that you can click and drag. Everything else on the screen stays clickable.
+private final class Handle: NSPanel {
+    private final class Grip: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { (window as? Handle)?.press() }
+        override func mouseDragged(with event: NSEvent) { (window as? Handle)?.pull() }
+        override func mouseUp(with event: NSEvent) { (window as? Handle)?.letGo() }
+    }
+
+    var onGrab: (() -> Void)?
+    var onRelease: (() -> Void)?
+    var onTap: (() -> Void)?
+    private var pressed: CGPoint?
+    private var dragging = false
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    init() {
+        super.init(contentRect: CGRect(x: -200, y: -200, width: 60, height: 50), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        // Fully clear would let clicks through.
+        backgroundColor = NSColor(white: 0, alpha: 0.005)
+        hasShadow = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        ignoresMouseEvents = false
+        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        contentView = Grip()
+    }
+
+    func follow(_ p: CGPoint, size: CGFloat) {
+        let f = CGRect(x: (p.x - 32 * size).rounded(), y: (p.y - 24 * size).rounded(), width: (64 * size).rounded(), height: (50 * size).rounded())
+        if f != frame {
+            setFrame(f, display: false)
+        }
+    }
+
+    private func press() {
+        pressed = NSEvent.mouseLocation
+        dragging = false
+    }
+
+    private func pull() {
+        let p = NSEvent.mouseLocation
+        guard !dragging, let from = pressed, hypot(p.x - from.x, p.y - from.y) > 5 else {
+            return
+        }
+        dragging = true
+        onGrab?()
+    }
+
+    private func letGo() {
+        guard pressed != nil else {
+            return
+        }
+        pressed = nil
+        dragging ? onRelease?() : onTap?()
+        dragging = false
     }
 }

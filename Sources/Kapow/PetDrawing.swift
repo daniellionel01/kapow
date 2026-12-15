@@ -6,7 +6,7 @@ import AppKit
 /// The spider itself is painted afresh each frame. The web, the thread and the bits that drift away are layers.
 final class PetDrawing {
     private enum Face {
-        case awake, happy, asleep, stirring, focused, scared, dizzy, love, proud, chewing, yawn
+        case awake, happy, asleep, stirring, focused, scared, dizzy, proud, chewing, yawn
     }
 
     private struct Foot {
@@ -122,6 +122,8 @@ final class PetDrawing {
         switch brain.act {
         case .wave where near && outer && side == (facing < 0 ? -1 : 1):
             return at(side * (33 + 9 * CGFloat(sin(t * 15))), 37)
+        case .hang where near && outer && side == (facing < 0 ? -1 : 1) && t.truncatingRemainder(dividingBy: 14) > 12:
+            return at(side * (33 + 9 * CGFloat(sin(t * 15))), 30)
         case .dance where outer:
             // The peacock spider's dance: legs up, left and right by turns.
             let beat = CGFloat(sin(t * 7.8 + (side > 0 ? .pi : 0)))
@@ -138,8 +140,6 @@ final class PetDrawing {
         case .perch where near:
             // Legs over the edge.
             return at(side * (outer ? 29 : 11), -42 + 4 * CGFloat(sin(clock * 2.6 + Double(i) * 1.3)))
-        case .enjoy where near && !outer && brain.bliss > 0.3:
-            return at(side * 14, -6)
         case .dizzy where near && outer:
             return at(side * (36 + 3 * CGFloat(sin(t * 9))), 6 + 6 * CGFloat(cos(t * 9 + Double(side))))
         default:
@@ -217,7 +217,9 @@ final class PetDrawing {
     private func face(_ brain: PetBrain) -> Face {
         switch brain.act {
         case .sleep: return brain.stirred > 0 ? .stirring : .asleep
-        case .enjoy: return brain.bliss > 0.35 ? .love : .happy
+        case .enjoy: return .happy
+        case .held: return hypot(brain.velocity.dx, brain.velocity.dy) > 260 ? .happy : .awake
+        case .hang: return brain.cheer > 0 ? .proud : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
         case .dance: return .proud
         case .dizzy: return .dizzy
         case .panic: return .scared
@@ -254,7 +256,8 @@ final class PetDrawing {
         let crouching = brain.act == .crouch
         PetDrawing.ease(&low, to: crouching ? 1 : brain.act == .sleep || brain.act == .perch ? 0.8 : brain.act == .stalk ? 0.45 : 0, dt, 12)
         PetDrawing.ease(&rump, to: crouching ? 1 : brain.act == .dance ? 0.75 : 0, dt, 12)
-        PetDrawing.ease(&fan, to: brain.act == .dance ? 1 : 0, dt, brain.act == .dance ? 7 : 14)
+        let showing = brain.act == .dance || brain.cheer > 0
+        PetDrawing.ease(&fan, to: showing ? 1 : 0, dt, showing ? 7 : 14)
         PetDrawing.ease(&laptop, to: brain.act == .type ? 1 : 0, dt, 14)
         if wasAirborne, !brain.airborne {
             landed = 1
@@ -277,6 +280,9 @@ final class PetDrawing {
             if let a = f.anchor, t < PetBrain.Flight.letGo {
                 tilt += atan2(a.y - brain.body.y, a.x - brain.body.x) - .pi / 2
             }
+        } else if brain.dangling, let from = brain.threadFrom {
+            // In line with the thread, and slowly turning on it.
+            tilt = (atan2(from.y - brain.body.y, from.x - brain.body.x) - .pi / 2) * 0.9 + 0.05 * CGFloat(sin(clock * 1.3))
         } else if brain.act == .walk {
             tilt = -max(-1, min(1, v.dx / 500)) * 0.13
         } else if brain.act == .dance {
@@ -473,7 +479,7 @@ final class PetDrawing {
 
         // Stretched along a leap, squashed on landing.
         let pull = brain.airborne ? min(0.26, speed / 4200) : 0
-        let squash = landed * 0.24 + (act == .enjoy ? 0.04 * CGFloat(sin(brain.time * 22)) : 0) + 0.015 * breath
+        let squash = (brain.dangling ? 0 : landed * 0.24) + (act == .enjoy ? 0.04 * CGFloat(sin(brain.time * 22)) : 0) + 0.015 * breath
         let way = atan2(brain.velocity.dy, brain.velocity.dx)
         func pose() {
             ctx.translateBy(x: sink.x, y: sink.y)
@@ -723,13 +729,12 @@ final class PetDrawing {
                     i == 0 ? spiral.move(to: p) : spiral.addLine(to: p)
                 }
                 stroke(spiral, ComicBurst.ink, 1.7)
-            } else if face == .love || face == .proud {
+            } else if face == .proud {
                 ctx.saveGState()
                 ctx.translateBy(x: c.x, y: c.y)
                 let beat = 1 + 0.12 * CGFloat(sin(clock * 12))
                 ctx.scaleBy(x: beat, y: beat)
-                face == .love ? fill(PetDrawing.heart(6 * k), ComicBurst.magenta, line: 1.5)
-                    : fill(ComicBurst.star(points: 5, outer: 6.6 * k, inner: 3 * k, wobble: 0), PetDrawing.sock, line: 1.5)
+                fill(ComicBurst.star(points: 5, outer: 6.6 * k, inner: 3 * k, wobble: 0), PetDrawing.sock, line: 1.5)
                 ctx.restoreGState()
             } else {
                 let scared = face == .scared

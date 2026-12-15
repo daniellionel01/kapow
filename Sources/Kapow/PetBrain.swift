@@ -138,8 +138,11 @@ struct PetBrain {
         case type
         /// Watching a fly, then chewing it.
         case stalk, munch
-        /// Being stroked.
         case enjoy
+        /// Picked up, on a thread from your pointer.
+        case held
+        /// Where you put her, on a thread from the top of the screen. She stays until you click her.
+        case hang
         case panic, dizzy
         case perch
         case spin, sleep
@@ -186,8 +189,10 @@ struct PetBrain {
     private(set) var ledge: Ledge?
     /// Goes up with each key you press, so its paws can keep time.
     private(set) var taps = 0
-    /// How far along a nice long stroke is, 0 to 1. At 1 it's in love.
-    private(set) var bliss = 0.0
+    /// What her own thread is stuck to, where you left her.
+    private(set) var pin: CGPoint?
+    /// Seconds left of celebrating on her thread.
+    private(set) var cheer = 0.0
     private(set) var threadFrom: CGPoint?
 
     let size: CGFloat
@@ -208,7 +213,8 @@ struct PetBrain {
     private var stillFor = 0.0
     private var sinceKey = 60.0
     private var keyHeat = 0.0
-    private var stroked = 0.0
+    private var rope = (at: CGPoint.zero, speed: CGVector.zero, length: CGFloat(0), end: CGPoint.zero)
+    private var loved = false
     private var wakeful = 0.0
     /// Seconds left of being half awake after a poke. Another one in that time gets her up.
     private(set) var stirred = 0.0
@@ -225,9 +231,15 @@ struct PetBrain {
     /// From its feet to the middle of its body.
     var lift: CGFloat { 23 * size }
     var body: CGPoint { CGPoint(x: ground.x, y: ground.y + lift + height) }
-    var airborne: Bool { act == .fly || act == .arrive }
+    var airborne: Bool { act == .fly || act == .arrive || dangling }
+    var dangling: Bool { act == .held || pin != nil }
+    /// Asleep or put somewhere, she doesn't come along to another display.
+    var staysPut: Bool { act == .sleep || dangling }
     var onWeb: Bool {
         guard let web = web else {
+            return false
+        }
+        guard !dangling else {
             return false
         }
         return act == .spin || act == .sleep || hypot(body.x - web.corner.x, body.y - web.corner.y) < 190 * size
@@ -253,6 +265,13 @@ struct PetBrain {
         act = new
         time = 0
         threadFrom = nil
+        if new != .hang, new != .sleep {
+            pin = nil
+            cheer = 0
+        }
+        if new != .enjoy, new != .fly {
+            loved = false
+        }
         if new != .fly {
             flight = nil
             height = 0
@@ -423,14 +442,15 @@ struct PetBrain {
         case .munch:
             finish(after: 1.5)
         case .enjoy:
-            bliss = min(1, bliss + dt * (stroked > 0.05 ? 0.5 : -0.2))
-            if Int(time / 0.3) != Int((time - dt) / 0.3) {
+            if loved, Int(time / 0.3) != Int((time - dt) / 0.3) {
                 onEvent?(.heart)
             }
-            if stroked > 0.1 {
-                time = min(time, 0.9)
-            }
             finish(after: 1.5)
+        case .held:
+            let hand = CGPoint(x: min(max(mouse.x, bounds.minX + 20), bounds.maxX - 20), y: min(max(mouse.y, bounds.minY + 60), bounds.maxY))
+            dangle(dt, from: hand, drag: 2.4)
+        case .hang:
+            hang(dt)
         case .panic:
             finish(after: 0.9)
         case .dizzy:
@@ -452,22 +472,17 @@ struct PetBrain {
                 wake(dt, after: 1.2)
             }
         case .sleep:
-            if let web = web {
+            if let pin = pin {
+                dangle(dt, from: pin, drag: 0.8)
+            } else if let web = web {
                 settle(at: web.hub, dt)
             }
             if stirred == 0, Int(time / 1.5) != Int((time - dt) / 1.5) {
                 onEvent?(.snore)
             }
-            // Only you can wake her, and it has to be her you touch: she sleeps through the rest.
+            // Only you can wake her, and it has to be her you click: she sleeps through the rest.
             stirred = max(0, stirred - dt)
-            if stroked > 0.8 {
-                wakeUp(gently: true)
-            }
         }
-        if act != .enjoy {
-            bliss = max(0, bliss - dt * 0.2)
-        }
-
         if web != nil, !onWeb {
             web?.empty += dt
             if web!.empty > PetWeb.keepFor {
@@ -489,11 +504,9 @@ struct PetBrain {
             gaze = mouse
         }
 
-        // Moving the pointer back and forth over it is petting.
+        // Going round and round it with the pointer makes it dizzy.
         let a = CGPoint(x: lastMouse.x - body.x, y: lastMouse.y - body.y), b = CGPoint(x: mouse.x - body.x, y: mouse.y - body.y)
         let near = hypot(b.x, b.y)
-        stroked = near < 40 * size && moved > 0.5 ? min(1, stroked + dt) : max(0, stroked - dt * 0.6)
-        // And going round and round it makes it dizzy.
         if near > 45, near < 330, moved > 1 {
             var turn = atan2(b.y, b.x) - atan2(a.y, a.x)
             turn -= (turn / (2 * .pi)).rounded() * 2 * .pi
@@ -505,11 +518,7 @@ struct PetBrain {
         guard [.sit, .walk, .perch, .look, .type].contains(act) else {
             return
         }
-        if stroked > 0.4 {
-            let at = ledge
-            enter(.enjoy)
-            ledge = at
-        } else if abs(circled) > 4.2 * .pi {
+        if abs(circled) > 4.2 * .pi {
             circled = 0
             enter(.dizzy)
         }
@@ -550,7 +559,7 @@ struct PetBrain {
             return
         }
         // Nobody likes a spider on what they're pointing at.
-        coveredFor = away < 60 * size && stroked < 0.05 ? coveredFor + dt : 0
+        coveredFor = away < 60 * size ? coveredFor + dt : 0
         if coveredFor > 1.2 {
             coveredFor = 0
             calm ? enter(.walk) : leap(to: beside(mouse), then: .sit)
@@ -665,11 +674,10 @@ struct PetBrain {
         leap(to: beside(lastMouse), then: .sit)
     }
 
-    private mutating func wakeUp(gently: Bool) {
+    private mutating func wakeUp() {
         stirred = 0
-        stroked = 0
-        onEvent?(gently ? .heart : .word(["I'M UP!", "HUH?!", "WHAT?!"].randomElement()!))
-        enter(.stretch)
+        onEvent?(.word(["I'M UP!", "HUH?!", "WHAT?!"].randomElement()!))
+        enter(pin == nil ? .stretch : .hang)
     }
 
     /// A touch while she's asleep. The first one only gets a grumble.
@@ -678,7 +686,7 @@ struct PetBrain {
             return
         }
         if stirred > 0 {
-            wakeUp(gently: false)
+            wakeUp()
         } else {
             stirred = 4
             onEvent?(.word(["MMH...", "5 MORE MIN", "NOT NOW"].randomElement()!))
@@ -746,11 +754,129 @@ struct PetBrain {
         }
     }
 
+    // MARK: On a thread
+
+    /// Swings her as a weight on a thread that can go slack but not longer.
+    private mutating func dangle(_ dt: Double, from end: CGPoint, drag: Double) {
+        let steps = 6, h = CGFloat(dt) / CGFloat(steps), start = rope.end
+        for i in 1...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            let top = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+            rope.speed.dy -= 2600 * h
+            let slow = CGFloat(exp(-Double(h) * drag))
+            rope.speed.dx *= slow
+            rope.speed.dy *= slow
+            rope.at.x += rope.speed.dx * h
+            rope.at.y += rope.speed.dy * h
+            let dx = rope.at.x - top.x, dy = rope.at.y - top.y, d = hypot(dx, dy)
+            if d > rope.length {
+                let fit = CGPoint(x: top.x + dx / d * rope.length, y: top.y + dy / d * rope.length)
+                // The thread pulls her back, and with that changes where she's going.
+                rope.speed.dx += (fit.x - rope.at.x) / h
+                rope.speed.dy += (fit.y - rope.at.y) / h
+                rope.at = fit
+            }
+            // Off the edges of the screen.
+            for (edge, way) in [(bounds.minX + 36 * size, 1), (bounds.maxX - 36 * size, -1)] as [(CGFloat, CGFloat)] where (rope.at.x - edge) * way < 0 {
+                rope.at.x = edge
+                rope.speed.dx = abs(rope.speed.dx) * 0.5 * way
+            }
+            if rope.at.y > bounds.maxY {
+                rope.at.y = bounds.maxY
+                rope.speed.dy = min(0, rope.speed.dy)
+            }
+            if rope.at.y < bounds.minY + lift {
+                rope.at.y = bounds.minY + lift
+                rope.speed.dy = 0
+            }
+        }
+        let speed = hypot(rope.speed.dx, rope.speed.dy)
+        if speed > 2400 {
+            rope.speed.dx *= 2400 / speed
+            rope.speed.dy *= 2400 / speed
+        }
+        rope.end = end
+        ground = CGPoint(x: rope.at.x, y: rope.at.y - lift)
+        threadFrom = end
+    }
+
+    private mutating func hang(_ dt: Double) {
+        guard let pin = pin else {
+            enter(.sit)
+            return
+        }
+        dangle(dt, from: pin, drag: 0.8)
+        if cheer > 0 {
+            cheer -= dt
+            if Int(cheer / 0.4) != Int((cheer + dt) / 0.4) {
+                onEvent?(.confetti)
+            }
+        }
+        if stillFor > PetBrain.napAfter, cheer <= 0 {
+            enter(.sleep)
+        }
+    }
+
+    /// You took hold of her.
+    mutating func grab() {
+        bug = nil
+        pouncing = false
+        stirred = 0
+        let from = body, v = velocity
+        enter(.held)
+        rope = (from, v, 66 * size, lastMouse)
+        onEvent?(.word(["WHEE!", "WHOA!", "HEY!"].randomElement()!))
+    }
+
+    /// And let go: she stays here.
+    mutating func release() {
+        guard act == .held else {
+            return
+        }
+        let at = body
+        enter(.hang)
+        let top = CGPoint(x: at.x, y: bounds.maxY)
+        pin = top
+        threadFrom = top
+        rope.end = top
+        rope.length = max(40, top.y - at.y)
+        // A throw is fun, a lap around the screen is not.
+        let speed = hypot(rope.speed.dx, rope.speed.dy), most: CGFloat = 900
+        if speed > most {
+            rope.speed.dx *= most / speed
+            rope.speed.dy *= most / speed
+        }
+        onEvent?(.fwip)
+    }
+
+    /// A click on her.
+    mutating func tap() {
+        switch act {
+        case .sleep:
+            poke()
+        case .hang:
+            // Back to following you around.
+            calm ? enter(.sit) : leap(to: beside(lastMouse), then: .sit)
+        case .arrive, .fly, .held:
+            break
+        default:
+            bug = nil
+            pouncing = false
+            onEvent?(.boop)
+            if calm {
+                enter(.enjoy)
+            } else {
+                leap(to: ground, height: 58 * size, then: .enjoy)
+            }
+            loved = true
+        }
+    }
+
     // MARK: What you do to it
 
-    /// A click somewhere on the screen. Gentle ones on the pet are welcome; big ones nearby are not.
+    /// A click somewhere else on the screen. She minds the big ones nearby.
     mutating func click(at p: CGPoint, level: Int) {
-        guard act != .arrive, act != .fly else {
+        guard act != .arrive, act != .fly, act != .held else {
             return
         }
         let distance = hypot(p.x - body.x, p.y - body.y)
@@ -760,6 +886,13 @@ struct PetBrain {
             pouncing = false
             onEvent?(.word("!"))
             let away = max(1, hypot(body.x - p.x, body.y - p.y))
+            if dangling {
+                // The blast sets her swinging.
+                enter(.hang)
+                rope.speed.dx += (body.x - p.x) / away * 900
+                rope.speed.dy += (body.y - p.y) / away * 400
+                return
+            }
             let far: CGFloat = 270
             var to = inside(CGPoint(x: ground.x + (body.x - p.x) / away * far, y: ground.y + (body.y - p.y) / away * far))
             if hypot(to.x - ground.x, to.y - ground.y) < 90 {
@@ -767,21 +900,20 @@ struct PetBrain {
                 to = inside(CGPoint(x: p.x + (p.x - ground.x) / away * far, y: p.y))
             }
             calm ? enter(.panic) : leap(to: to, height: 110, then: .panic)
-        } else if distance < 46 * size, act == .sleep {
-            poke()
-        } else if distance < 46 * size {
-            bug = nil
-            pouncing = false
-            onEvent?(.boop)
-            calm ? enter(.enjoy) : leap(to: ground, height: 58 * size, then: .enjoy)
         }
     }
 
     mutating func celebrate() {
-        guard act != .arrive, act != .fly else {
+        guard act != .arrive, act != .fly, act != .held else {
             return
         }
         bug = nil
-        enter(.dance)
+        if dangling {
+            enter(.hang)
+            cheer = 4.2
+            rope.speed.dx += 500
+        } else {
+            enter(.dance)
+        }
     }
 }

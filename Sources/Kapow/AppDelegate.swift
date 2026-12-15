@@ -47,10 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.automation.writeState()
         }
         overlay.extraPassThrough = { [weak self] in
-            guard self?.statusItem.isVisible == true, let frame = self?.statusItem.button?.window?.frame else {
-                return self?.bubbles.frame.map { [$0] } ?? []
+            guard let self = self else {
+                return []
             }
-            return [frame] + (self?.bubbles.frame.map { [$0] } ?? [])
+            let icon = self.statusItem.isVisible ? self.statusItem.button?.window?.frame : nil
+            return [icon, self.bubbles.frame, self.pet.frame].compactMap { $0 }
         }
         setupStatusItem()
         setupSettings()
@@ -154,7 +155,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupPet() {
         pet.play = { [weak self] in self?.overlay.play($0) }
-        pet.hearsClicks = { [weak self] in (self?.overlay.isActive ?? false) && Preferences.comicEffects }
         overlay.onHit = { [weak self] p, level in self?.pet.click(at: p, level: level) }
         pet.setOut(Preferences.deskPet)
         NotificationCenter.default.addObserver(forName: Preferences.changed, object: nil, queue: .main) { [weak self] _ in

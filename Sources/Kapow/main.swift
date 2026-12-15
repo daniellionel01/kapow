@@ -161,10 +161,12 @@ if CommandLine.arguments.contains("--pet-test") {
     let cell = CGSize(width: 300, height: 250), columns = 6
     let acts: [(String, Double, (inout PetBrain) -> Void)] = [
         ("sit", 1, { _ in }), ("wave", 0.8, { $0.wave() }), ("flip", 0.36, { $0.flip() }), ("hunt", 2.2, { $0.hunt() }),
-        ("crouch", 0.5, { $0.playPounce() }), ("pounce", 1.0, { $0.playPounce() }), ("stroked", 1.6, { _ in }), ("scared", 0.9, { $0.click(at: CGPoint(x: $0.body.x - 40, y: $0.body.y), level: 4) }),
+        ("crouch", 0.5, { $0.playPounce() }), ("pounce", 1.0, { $0.playPounce() }), ("clicked", 0.9, { $0.tap() }), ("scared", 0.9, { $0.click(at: CGPoint(x: $0.body.x - 40, y: $0.body.y), level: 4) }),
         ("dance", 1.3, { $0.celebrate() }), ("type", 1.5, { _ in }), ("dizzy", 0, { _ in }), ("walk", 0.6, { _ in }),
         ("swing", 0.62, { _ in }), ("release", 1.22, { _ in }), ("spin", 5.5, { $0.nap() }), ("sleep", 15, { $0.nap() }),
-        ("poked", 15.5, { $0.nap() }), ("woken", 16.3, { $0.nap() }), ("perch", 1.6, { $0.climb(onto: PetBrain.Ledge(id: 1, frame: CGRect(x: 500, y: 200, width: 600, height: 220))) }),
+        ("poked", 15.5, { $0.nap() }), ("woken", 16.3, { $0.nap() }),
+        ("held", 0.7, { $0.grab() }), ("hang", 3.4, { $0.grab() }), ("doze", 34, { $0.grab() }),
+        ("perch", 1.6, { $0.climb(onto: PetBrain.Ledge(id: 1, frame: CGRect(x: 500, y: 200, width: 600, height: 220))) }),
     ]
     let rows = (acts.count + columns - 1) / columns
     let ctx = CGContext.rgba(width: Int(cell.width) * columns * 2, height: Int(cell.height) * rows * 2)!
@@ -189,14 +191,19 @@ if CommandLine.arguments.contains("--pet-test") {
             let t = Double(i) / 30
             var keys = 0
             switch name {
-            case "stroked": mouse = CGPoint(x: brain.body.x + 18 * sin(t * 13), y: brain.body.y + 6)
+            case "held", "hang", "doze":
+                let end = name == "held" ? 99 : 1.0
+                mouse = t < end ? CGPoint(x: 730 - 300 * sin(min(t, 1) * 2.2), y: 320 + 140 * min(t, 1)) : CGPoint(x: 900, y: 100)
+                if t >= end, brain.act == .held {
+                    brain.release()
+                }
             case "type": keys = i % 4 == 0 ? 1 : 0
             case "walk": mouse = CGPoint(x: 1120, y: 300)
             case "swing", "release": mouse = CGPoint(x: 1395, y: 300)
             case "dizzy": mouse = CGPoint(x: brain.body.x + 100 * cos(t * 9), y: brain.body.y + 100 * sin(t * 9))
             case "poked", "woken":
                 if i == 15 * 30 || i == Int(15.6 * 30) {
-                    brain.click(at: brain.body, level: 1)
+                    brain.tap()
                 }
             case "spin": break
             case "sleep": mouse.x = 560 + 300 * sin(t) * (brain.act == .sleep ? 1 : 0)
@@ -232,7 +239,7 @@ if CommandLine.arguments.contains("--pet-soak-test") {
         for size in PetSize.allCases {
             for (calm, screen) in [(false, CGSize(width: 1512, height: 949)), (false, CGSize(width: 800, height: 575)), (true, CGSize(width: 1512, height: 949))] {
                 let bounds = CGRect(origin: .zero, size: screen)
-                var mouse = CGPoint(x: screen.width / 2, y: screen.height / 2), goal = mouse, pause = 0.0, typing = 0.0, stroking = 0.0
+                var mouse = CGPoint(x: screen.width / 2, y: screen.height / 2), goal = mouse, pause = 0.0, typing = 0.0
                 var brain = PetBrain(in: bounds, mouse: mouse, size: size.scale)
                 brain.energy = energy
                 brain.calm = calm
@@ -243,23 +250,24 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     let dt = 1.0 / 30
                     pause -= dt
                     typing -= dt
-                    stroking -= dt
                     if pause < 0 {
                         goal = CGPoint(x: .random(in: 0...screen.width), y: .random(in: 0...screen.height))
                         pause = Int.random(in: 0..<12) == 0 ? 70 : .random(in: 0.3...9)
                         typing = Int.random(in: 0..<4) == 0 ? .random(in: 1...12) : 0
-                        stroking = Int.random(in: 0..<6) == 0 ? 2 : 0
                         if Int.random(in: 0..<8) == 0 {
                             window = Bool.random() ? .zero : CGRect(x: .random(in: -300...900), y: .random(in: -200...500), width: 500, height: 300)
                         }
                     }
                     mouse.x += (goal.x - mouse.x) * 0.15
                     mouse.y += (goal.y - mouse.y) * 0.15
-                    if stroking > 0 {
-                        mouse = CGPoint(x: brain.body.x + .random(in: -15...15), y: brain.body.y)
-                    }
                     if brain.act == .sleep, inAct > 90 {
-                        brain.click(at: brain.body, level: 1)
+                        brain.tap()
+                    }
+                    switch Int.random(in: 0..<6000) {
+                    case 0, 1: brain.grab()
+                    case 2...40: brain.release()
+                    case 41...50: brain.tap()
+                    default: break
                     }
                     if Int.random(in: 0..<900) == 0 {
                         brain.click(at: mouse, level: .random(in: 1...5))
@@ -278,7 +286,7 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     last = brain.act
                     let p = brain.body, loose = brain.airborne || brain.onWeb
                     let lost = !p.x.isFinite || !p.y.isFinite || !bounds.insetBy(dx: loose ? -60 : -1, dy: loose ? -70 : -1).contains(p)
-                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type].contains(brain.act)
+                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type, .hang, .held].contains(brain.act)
                     if lost || stuck || flickers {
                         problems += 1
                         if problems < 12 {
@@ -305,22 +313,32 @@ if let folder = argument(after: "--pet-film") {
     arrow.addLines(between: [(0, 0), (0, -19), (4.5, -15), (7.5, -22), (10.5, -20.5), (7.6, -14), (13.5, -13.5)].map { CGPoint(x: $0.0, y: $0.1) })
     arrow.closeSubpath()
     // Where the pointer heads, from when.
-    let stops: [(Double, CGPoint)] = [(0, CGPoint(x: 90, y: 260)), (3, CGPoint(x: 860, y: 260)), (12.2, CGPoint(x: 560, y: 330)), (24, CGPoint(x: 560, y: 180))]
+    let stops: [(Double, CGPoint)] = [(0, CGPoint(x: 90, y: 260)), (3, CGPoint(x: 860, y: 260)), (12.2, CGPoint(x: 560, y: 330)), (23, CGPoint(x: 660, y: 180))]
     var mouse = stops[0].1
     var brain = PetBrain(in: CGRect(origin: .zero, size: size), mouse: mouse, size: 1.15)
     brain.hasIdeas = false
     let drawing = PetDrawing(size: 1.15)
     brain.onEvent = { drawing.show($0) }
     drawing.reset(to: brain)
-    var cues: [(Double, (inout PetBrain) -> Void)] = [(6.4, { $0.hunt() }), (13.2, { $0.playPounce() }), (22, { $0.celebrate() }), (26.6, { $0.nap() })]
+    var cues: [(Double, (inout PetBrain) -> Void)] = [(6.4, { $0.hunt() }), (13.2, { $0.playPounce() }), (27.2, { $0.celebrate() }), (31, { $0.nap() })]
     var acts: [PetBrain.Act] = [], file = 0
-    for i in 0..<(37 * 30) {
+    for i in 0..<(41 * 30) {
         let t = Double(i) / 30
         let goal = stops.last { $0.0 <= t }!.1
         mouse.x += (goal.x - mouse.x) * 0.16
         mouse.y += (goal.y - mouse.y) * 0.16
-        if t > 19.2, t < 21.6 {
-            mouse = CGPoint(x: brain.body.x + 20 * sin(t * 13), y: brain.body.y + 12)
+        // Picked up, swung about and left hanging, then clicked to come down.
+        if t > 19.6, t < 23 {
+            let s = t - 19.6
+            mouse = CGPoint(x: 560 - 230 * sin(s * 1.5) * min(1, s), y: 300 + 80 * min(1, s))
+            if brain.act != .held {
+                brain.grab()
+            }
+        } else if brain.act == .held {
+            brain.release()
+        }
+        if i == Int(26 * 30) {
+            brain.tap()
         }
         if let cue = cues.first, t >= cue.0, brain.act == .sit {
             cues.removeFirst()
