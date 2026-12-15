@@ -30,6 +30,10 @@ final class PetDrawing {
     private let home: HomeLayer
     private var lyingIn = false
     private let web: SilkLayer, net: SilkLayer, threads: SilkLayer
+    /// The threads she leaves behind when she's shot about, drawn once each.
+    private let trail: SilkLayer
+    private var trailDrawn: [CGFloat]?
+    private var strung = false
     /// How much of each web was spun when it was last drawn. They only change while she's making them.
     private var webDrawn: [CGFloat]?, netDrawn: [CGFloat]?
     /// The thread she's on, and ones she let go of that are still snapping back.
@@ -48,6 +52,7 @@ final class PetDrawing {
     private var clock = 0.0
     private var nextBlink = 2.0
     private var origin = CGPoint.zero
+    private var room = CGRect.zero
 
     // Eased towards what the pet is doing, so one pose flows into the next.
     private var facing: CGFloat = 0
@@ -71,6 +76,7 @@ final class PetDrawing {
         web = SilkLayer(unit: size)
         net = SilkLayer(unit: size)
         threads = SilkLayer(unit: size)
+        trail = SilkLayer(unit: size)
         canvas = (250 * size).rounded()
         ctx = CGContext.rgba(width: Int(canvas * 2), height: Int(canvas * 2))!
         ctx.scaleBy(x: 2, y: 2)
@@ -81,8 +87,9 @@ final class PetDrawing {
         puppet.contentsScale = 2
         layer.addSublayer(home.layer)
         layer.addSublayer(home.front)
-        [web, net, threads].forEach { layer.addSublayer($0.layer) }
+        [web, net, trail, threads].forEach { layer.addSublayer($0.layer) }
         threads.place()
+        trail.place()
         web.place()
         layer.addSublayer(weaving.layer)
         layer.addSublayer(puppet)
@@ -93,6 +100,7 @@ final class PetDrawing {
 
     func reset(to brain: PetBrain) {
         origin = brain.body
+        room = brain.bounds
         for i in feet.indices {
             feet[i] = Foot(at: place(rest(i), brain))
         }
@@ -102,6 +110,7 @@ final class PetDrawing {
         lastThreads = brain.threads
         held = nil
         loose = []
+        strung = false
     }
 
     // MARK: Pose
@@ -164,6 +173,16 @@ final class PetDrawing {
             return at(side * 17, (brain.top - brain.body.y) / k - 2)
         case .peek where t > 1:
             return at(side * (outer ? 24 : 12), 34)
+        case .stuck:
+            // Spread out flat on what she hit.
+            let r = rest(i), n = brain.shot?.hit?.normal ?? CGVector(dx: 0, dy: 1)
+            let flat = CGPoint(x: r.x * 1.12, y: r.y * 0.9 - 17 * k)
+            let p = PetDrawing.turned(flat, atan2(n.dy, n.dx) - .pi / 2)
+            return p
+        case .aim where outer:
+            // Holding on to both threads.
+            let lean = brain.shot?.lean ?? 0
+            return PetDrawing.turned(at(side * (near ? 33 : 26), near ? 22 : 31), lean)
         case .sling where outer:
             return at(side * (near ? 31 : 25), near ? 25 : 33)
         case .tightrope where !near && outer:
@@ -253,7 +272,9 @@ final class PetDrawing {
         case .held: return hypot(brain.velocity.dx, brain.velocity.dy) > 260 ? .happy : .awake
         case .hang: return brain.cheer > 0 ? .proud : brain.chewing > 0 ? .chewing : !brain.catching.isEmpty ? .focused : brain.typing && weaving.proud ? .happy : brain.typing && weaving.sinceEaten < 0.8 ? .chewing : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
         case .dance: return .proud
-        case .dizzy: return .dizzy
+        case .dizzy, .stuck: return .dizzy
+        case .aim: return (brain.shot?.strain ?? 0) > 0.72 ? .scared : .focused
+        case .shot: return (brain.shot?.sinceHit ?? 9) < 0.16 ? .dizzy : .happy
         case .panic: return .scared
         case .munch: return .chewing
         case .crouch, .stalk, .cast, .sling: return .focused
@@ -331,6 +352,12 @@ final class PetDrawing {
                 tilt = (atan2(f.to.y - f.from.y, f.to.x - f.from.x) - .pi / 2).remainder(dividingBy: 2 * .pi) * 0.6
             } else if let a = f.anchor, t < PetBrain.Flight.letGo {
                 tilt += atan2(a.y - brain.body.y, a.x - brain.body.x) - .pi / 2
+            }
+        } else if let s = brain.shot {
+            if brain.act == .stuck, let n = s.hit?.normal {
+                tilt = atan2(n.dy, n.dx) - .pi / 2
+            } else {
+                tilt = s.fired ? s.spin : s.lean
             }
         } else if brain.dangling, let from = brain.threadFrom {
             // In line with the thread, and slowly turning on it.
@@ -453,6 +480,20 @@ final class PetDrawing {
         }
         loose.removeAll { $0.age > 0.5 }
 
+        // The two she's pulled back on. They stay behind when she goes.
+        if let s = brain.shot, !s.free {
+            for post in s.posts {
+                throwing(brain.body, post, s.fired ? 1 : CGFloat(min(1, s.loaded / 0.12)), width: 1.4 - 0.35 * s.strain)
+            }
+            strung = true
+        } else if strung {
+            strung = false
+            if let s = brain.shot {
+                loose += s.posts.map { ($0, s.rest, 0) }
+            }
+        }
+        drawTrail(brain)
+
         let paw = CGPoint(x: brain.body.x + facing * 8 * k, y: brain.body.y - 8 * k)
         for (n, tip) in brain.castTips.enumerated() {
             silk.cord(tip, paw, width: 1.1, seed: n)
@@ -463,7 +504,38 @@ final class PetDrawing {
         for end in brain.ropes {
             throwing(hold, end, CGFloat(min(1, brain.time / 0.12)), width: 1.4)
         }
+        if brain.act == .shot, let s = brain.strands.last {
+            silk.cord(stuck(s.from, s.to, width: 1.2), s.to, width: 1.2)
+            drawn = true
+        }
         threads.show(drawn ? silk : nil)
+    }
+
+    /// The threads between the places she bounced off. They only change when there's a new one, and when they go.
+    private func drawTrail(_ brain: PetBrain) {
+        let behind = brain.act == .shot ? Array(brain.strands.dropLast()) : brain.strands
+        guard !behind.isEmpty else {
+            if trailDrawn != nil {
+                trail.show(nil)
+                trailDrawn = nil
+            }
+            return
+        }
+        let now = behind.flatMap { [$0.from.x, $0.from.y, $0.to.x, $0.left] }
+        guard now != trailDrawn else {
+            return
+        }
+        trailDrawn = now
+        let silk = Silk(unit: k)
+        for (i, s) in behind.enumerated() where s.left > 0.02 {
+            let end = Silk.mix(s.from, s.to, s.left), seed = Int(abs(s.from.x + s.from.y)) % 50 + i
+            silk.cord(s.from, end, width: 1.1, swing: 30 * k * (1 - s.left), seed: seed)
+            silk.splat(s.from, radius: 17, width: 1.1, grown: min(1, s.left * 3), seed: seed)
+            if s.left == 1, i == behind.count - 1, brain.act != .shot, brain.act != .stuck {
+                silk.splat(s.to, radius: 15, width: 1, seed: seed + 1)
+            }
+        }
+        trail.show(silk)
     }
 
     // MARK: Painting
@@ -620,12 +692,29 @@ final class PetDrawing {
         let pull = brain.airborne ? min(0.26, speed / 4200) : 0
         let squash = (brain.dangling ? 0 : landed * 0.24) + (act == .enjoy ? 0.04 * CGFloat(sin(brain.time * 22)) : 0) + 0.015 * breath
         let way = atan2(brain.velocity.dy, brain.velocity.dx)
+        var press: CGFloat = 0, along: CGFloat = 0
+        if let s = brain.shot {
+            if act == .aim {
+                press = -0.3 * s.strain
+                along = atan2(s.way.dy, s.way.dx)
+            } else if let h = s.hit {
+                along = atan2(h.normal.dy, h.normal.dx)
+                press = act == .stuck ? 0.4 + 0.16 * CGFloat(exp(-brain.time * 7) * cos(brain.time * 30))
+                    : min(0.5, 0.2 + h.speed / 5000) * CGFloat(exp(-s.sinceHit * 11) * cos(s.sinceHit * 26))
+            }
+        }
         func pose() {
             ctx.translateBy(x: sink.x, y: sink.y)
             if pull > 0.02 {
                 ctx.rotate(by: way)
                 ctx.scaleBy(x: 1 + pull, y: 1 - pull * 0.6)
                 ctx.rotate(by: -way)
+            }
+            if abs(press) > 0.01 {
+                // Flat against what she hit, or long between the threads.
+                ctx.rotate(by: along)
+                ctx.scaleBy(x: 1 - press, y: 1 + press * 0.7)
+                ctx.rotate(by: -along)
             }
             ctx.scaleBy(x: 1 + squash, y: 1 - squash)
             ctx.rotate(by: tilt)
@@ -1009,6 +1098,13 @@ final class PetDrawing {
         guard let path = path else {
             return
         }
+        var p = p
+        let box = path.boundingBox
+        if box.width > 40 * k, room.width > box.width {
+            // Words stay where you can read them.
+            p.x = min(max(p.x, room.minX + 6 - box.minX), room.maxX - 6 - box.maxX)
+            p.y = min(max(p.y, room.minY + 6 - box.minY), room.maxY - 6 - box.maxY)
+        }
         let scrap = Scrap(position: p, drift: drift, gravity: gravity, spin: spin, life: life)
         scrap.layer.path = path
         scrap.layer.fillColor = color
@@ -1059,8 +1155,18 @@ final class PetDrawing {
         case .boop:
             emit(ComicBurst.lettering("BOING!", size: 25 * k, maxWidth: 150 * k), ComicBurst.palettes[0].fill,
                  at: CGPoint(x: o.x, y: o.y - 34 * k), drift: CGVector(dx: 0, dy: -14), life: 0.9, line: 2.4)
-        case .zip:
+        case .zip, .notch:
             break
+        case .twang(let power):
+            emit(ComicBurst.lettering("TWANG!", size: (24 + 22 * power) * k, maxWidth: 240 * k), ComicBurst.white,
+                 at: CGPoint(x: o.x, y: o.y - 46 * k), drift: CGVector(dx: 0, dy: -16), life: 0.9, line: 2.6)
+        case .thud(let p, let force):
+            emit(ComicBurst.star(points: 9, outer: (20 + 44 * force) * k, inner: (10 + 22 * force) * k, wobble: 0.14), PetDrawing.sock, at: p, drift: .zero, life: 0.26, line: 2.6)
+            if force > 0.3 {
+                emit(ComicBurst.lettering(["BONK!", "BOINK!", "DONK!", "BAP!"].randomElement()!, size: (20 + 20 * force) * k, maxWidth: 200 * k),
+                     ComicBurst.palettes[Int.random(in: 0..<ComicBurst.palettes.count)].fill, at: CGPoint(x: p.x, y: p.y + 10 * k),
+                     drift: CGVector(dx: 0, dy: 26), life: 0.7, line: 2.6)
+            }
         case .fwip:
             emit(ComicBurst.lettering("FWIP!", size: 25 * k, maxWidth: 150 * k), ComicBurst.white,
                  at: CGPoint(x: o.x, y: o.y + 50 * k), drift: CGVector(dx: 0, dy: 20), life: 0.7, line: 2.4)

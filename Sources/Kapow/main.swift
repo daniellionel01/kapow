@@ -575,6 +575,7 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     case 0, 1: brain.grab()
                     case 2...40: brain.release()
                     case 41...50: brain.tap()
+                    case 63...70: _ = brain.load()
                     case 51...62 where feeds: (0...Int.random(in: 0...9)).forEach { _ in brain.feed(at: CGPoint(x: .random(in: 0...screen.width), y: .random(in: 0...screen.height))) }
                     default: break
                     }
@@ -608,12 +609,12 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     // Changing its mind many times a second.
                     restless = max(0, restless - dt) + (brain.act == last ? 0 : 0.5)
                     let flickers = restless > 4
-                    hungry = brain.bugs.isEmpty || brain.bugs.count < flies || brain.act == .sleep || brain.act == .held ? 0 : hungry + dt
+                    hungry = brain.bugs.isEmpty || brain.bugs.count < flies || brain.act == .sleep || brain.act == .held || brain.act == .aim ? 0 : hungry + dt
                     flies = brain.bugs.count
                     last = brain.act
                     let p = brain.body, loose = brain.airborne || brain.onWeb || [.peek, .leave].contains(brain.act), room = loose ? 60 + 70 * size.scale : 1
                     let lost = !p.x.isFinite || !p.y.isFinite || !bounds.insetBy(dx: loose ? -60 : -1, dy: -room).contains(p)
-                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type, .hang, .held].contains(brain.act) && !(brain.act == .leave && away > 0) || hungry > 90
+                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type, .hang, .held, .aim].contains(brain.act) && !(brain.act == .leave && away > 0) || hungry > 90
                     if lost || stuck || flickers {
                         problems += 1
                         if problems < 12 {
@@ -633,6 +634,79 @@ if CommandLine.arguments.contains("--pet-soak-test") {
     print(seen.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
     print("\(problems) problems in 18 simulated hours")
     exit(problems == 0 ? 0 : 1)
+}
+
+// Shoots the pet across a screen with two windows on it, nine pictures a shot: --pet-shot-test file.png [scale]
+if CommandLine.arguments.contains("--pet-shot-test") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 1400, height: 860), scale = CGFloat(argument(after: "--pet-shot-test", 2).flatMap(Double.init) ?? 0.4)
+    let windows = [CGRect(x: 820, y: 330, width: 420, height: 300), CGRect(x: 160, y: 120, width: 360, height: 240)]
+    let pulls: [(String, CGVector)] = [("flat out", CGVector(dx: -330, dy: -190)), ("straight up", CGVector(dx: 20, dy: -400)), ("gentle", CGVector(dx: -60, dy: -70)), ("down left", CGVector(dx: 260, dy: 120))]
+    // Seconds before and after letting go.
+    let times = [-0.75, -0.02, 0.05, 0.15, 0.4, 0.8, 1.5, 2.6, 4.2]
+    let ctx = CGContext.rgba(width: Int(size.width * scale) * 3, height: Int(size.height * scale) * 3 * pulls.count)!
+    for (row, (name, pull)) in pulls.enumerated() {
+        var mouse = CGPoint(x: 560, y: 480)
+        var brain = PetBrain(in: CGRect(origin: .zero, size: size), mouse: mouse)
+        brain.hasIdeas = false
+        brain.ledges = { windows.enumerated().map { PetBrain.Ledge(id: $0.offset, frame: $0.element) } }
+        let drawing = PetDrawing()
+        var told: [String] = []
+        brain.onEvent = { event in
+            drawing.show(event)
+            if case .thud(let p, let force) = event {
+                told.append(String(format: "%d,%d (%.2f)", Int(p.x), Int(p.y), force))
+            }
+        }
+        drawing.reset(to: brain)
+        for i in 0..<300 {
+            brain.update(1.0 / 60, mouse: CGPoint(x: mouse.x + (i % 2 == 0 ? 2 : 0), y: mouse.y))
+            drawing.draw(brain, 1.0 / 60)
+        }
+        mouse = brain.body
+        brain.update(1.0 / 60, mouse: mouse)
+        print("\(name): loaded \(brain.load())", terminator: "")
+        let start = mouse
+        var shots = 0, acts: [String] = [], slowest = 0.0
+        for i in 0..<(60 * 6) {
+            let t = Double(i) / 60 - 1
+            let s = CGFloat(min(1, max(0, (t + 0.85) / 0.6)))
+            mouse = CGPoint(x: start.x + pull.dx * s, y: start.y + pull.dy * s)
+            if i == 60 {
+                brain.release()
+            }
+            brain.update(1.0 / 60, mouse: mouse)
+            let began = CACurrentMediaTime()
+            drawing.draw(brain, 1.0 / 60)
+            CATransaction.flush()
+            slowest = max(slowest, CACurrentMediaTime() - began)
+            if acts.last != "\(brain.act)" {
+                acts.append("\(brain.act)")
+            }
+            guard shots < times.count, t >= times[shots] else {
+                continue
+            }
+            ctx.saveGState()
+            ctx.translateBy(x: CGFloat(shots % 3) * (size.width * scale).rounded(.down), y: CGFloat(pulls.count * 3 - 1 - row * 3 - shots / 3) * (size.height * scale).rounded(.down))
+            ctx.clip(to: CGRect(x: 0, y: 0, width: size.width * scale - 3, height: size.height * scale - 3))
+            ctx.setFillColor(CGColor(gray: 0.86, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            ctx.scaleBy(x: scale, y: scale)
+            for w in windows.reversed() {
+                ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+                ctx.setStrokeColor(CGColor(gray: 0.55, alpha: 1))
+                ctx.setLineWidth(2)
+                ctx.addRect(w)
+                ctx.drawPath(using: .fillStroke)
+            }
+            drawing.layer.render(in: ctx)
+            ctx.restoreGState()
+            shots += 1
+        }
+        print(", \(acts.joined(separator: " ")), hit \(told.joined(separator: " ")), slowest frame \(String(format: "%.1f", slowest * 1000)) ms")
+    }
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--pet-shot-test") ?? "/tmp/shots.png")
+    exit(0)
 }
 
 // Plays a scene with the desk pet and writes its frames, fifteen a second: --pet-film folder
