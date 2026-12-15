@@ -138,6 +138,8 @@ struct PetBrain {
         case type
         /// Watching a fly, then chewing it.
         case stalk, munch
+        /// Catching one with a thread.
+        case cast
         case enjoy
         /// Picked up, on a thread from your pointer.
         case held
@@ -149,7 +151,7 @@ struct PetBrain {
     }
 
     enum Event {
-        case word(String), heart, snore, dust, confetti, tap, fwip, boop
+        case word(String), heart, snore, dust, confetti, tap, smoke, flame, nom, fwip, boop
     }
 
     struct Flight {
@@ -166,7 +168,12 @@ struct PetBrain {
     }
 
     struct Bug {
+        let id: Int
         var position: CGPoint
+        /// What it flutters around.
+        var home: CGPoint
+        /// One she thought up herself, which comes to her.
+        var lured = false
         var age = 0.0
         let seed = Double.random(in: 0...10)
     }
@@ -183,7 +190,31 @@ struct PetBrain {
     private(set) var height: CGFloat = 0
     private(set) var velocity = CGVector.zero
     private(set) var flight: Flight?
-    private(set) var bug: Bug?
+    private(set) var bugs: [Bug] = []
+    /// The one she's after.
+    private var prey: Int?
+    private var bug: Bug? { bugs.first { $0.id == prey } }
+    private var bugCount = 0
+    static let mostBugs = 8
+    /// A thread on its way to a fly, or back with it.
+    private(set) var catching: (id: Int, from: CGPoint, time: Double)?
+    private var untilCast = 1.0
+    /// How many flies are in her belly. It goes down with time.
+    private(set) var full = 0.0
+    private var burped = false
+    private var untilBurp: Double?
+    /// Seconds left of chewing, while she hangs somewhere.
+    private(set) var chewing = 0.0
+
+    /// Keys a second, smoothed, and how many since you last stopped.
+    private(set) var tempo = 0.0
+    private(set) var streak = 0
+    private var typingOnThread = false
+    var typing: Bool { act == .type || (act == .hang && typingOnThread) }
+    /// You stopped in the middle of something.
+    var thinking: Bool { typing && sinceKey > 1.1 }
+    private var untilSmoke = 0.0
+    static let fast = 5.5, blazing = 8.0
     private(set) var web: PetWeb?
     private(set) var gaze: CGPoint
     private(set) var ledge: Ledge?
@@ -216,6 +247,7 @@ struct PetBrain {
     private var stillFor = 0.0
     private var sinceKey = 60.0
     private var keyHeat = 0.0
+    private var lastKeys = 0
     private var rope = (at: CGPoint.zero, speed: CGVector.zero, length: CGFloat(0), end: CGPoint.zero)
     private var loved = false
     private var wakeful = 0.0
@@ -272,6 +304,11 @@ struct PetBrain {
             pin = nil
             cheer = 0
         }
+        typingOnThread = false
+        chewing = 0
+        if new != .cast {
+            catching = nil
+        }
         if new != .enjoy, new != .fly {
             loved = false
         }
@@ -279,7 +316,7 @@ struct PetBrain {
             flight = nil
             height = 0
         }
-        if ![.perch, .wave, .look, .type, .dance, .enjoy].contains(new) {
+        if ![.perch, .wave, .look, .type, .dance, .enjoy, .stretch].contains(new) {
             ledge = nil
         }
         if new == .sit {
@@ -384,6 +421,8 @@ struct PetBrain {
         let before = body
         time += dt
         senses(dt, mouse: mouse, keys: keys)
+        fliesAbout(dt)
+        digest(dt)
         let away = hypot(mouse.x - body.x, mouse.y - body.y)
 
         switch act {
@@ -402,9 +441,8 @@ struct PetBrain {
             walk(dt, mouse: mouse, away: away)
         case .fly:
             flyOn()
-            if let f = flight, f.catches, flown > 0.5, bug != nil {
-                bug = nil
-                onEvent?(.word("NOM!"))
+            if let f = flight, f.catches, flown > 0.5, let b = bug {
+                eat(b.id)
             }
             if flown >= 1 {
                 land()
@@ -432,18 +470,26 @@ struct PetBrain {
             }
             finish(after: 4.2)
         case .type:
-            if keys > 0 {
-                onEvent?(.tap)
-            }
-            if sinceKey > 3.5 || away > energy.leash * 2 {
+            workHard(dt, keys: keys)
+            if sinceKey > 4.5 || away > energy.leash * 2 || !bugs.isEmpty {
                 let seat = ledge
-                enter(seat == nil ? .sit : .perch)
+                if streak >= 120, bugs.isEmpty {
+                    onEvent?(.word(["PHEW!", "DONE?", "NICE!"].randomElement()!))
+                    enter(.stretch)
+                } else {
+                    enter(seat == nil ? .sit : .perch)
+                }
                 ledge = seat
+                streak = 0
             }
         case .stalk:
             stalk(dt)
         case .munch:
-            finish(after: 1.5)
+            finish(after: bugs.isEmpty ? 1.5 : 0.9)
+        case .cast:
+            if reel(dt) {
+                enter(.munch)
+            }
         case .enjoy:
             if loved, Int(time / 0.3) != Int((time - dt) / 0.3) {
                 onEvent?(.heart)
@@ -501,9 +547,17 @@ struct PetBrain {
         mouseSpeed += (moved / CGFloat(max(dt, 0.001)) - mouseSpeed) * 0.3
         sinceKey = keys > 0 ? 0 : sinceKey + dt
         taps += keys
+        lastKeys = keys
+        // A key held down repeats faster than anyone types. That's no streak.
+        tempo = tempo * exp(-dt / 1.2) + Double(keys) / 1.2
+        if typing, tempo < 18 {
+            let before = streak
+            streak += keys
+            cheerOn(from: before)
+        }
         keyHeat = min(6, max(0, keyHeat - dt * 1.5) + Double(keys))
         stillFor = moved > 1 || keys > 0 ? 0 : stillFor + dt
-        if act != .look, act != .stalk, act != .crouch {
+        if act != .look, act != .stalk, act != .crouch, act != .cast {
             gaze = mouse
         }
 
@@ -547,6 +601,10 @@ struct PetBrain {
     }
 
     private mutating func sit(_ dt: Double, mouse: CGPoint, away: CGFloat) {
+        if let b = nearestBug() {
+            go(after: b)
+            return
+        }
         if let seat = seat() {
             climb(onto: seat)
             return
@@ -598,7 +656,7 @@ struct PetBrain {
         if let g = goal, left < 6 {
             goal = nil
             enter(g.then)
-        } else if goal == nil, left < 14 {
+        } else if goal == nil, left < 14 || !bugs.isEmpty {
             enter(.sit)
         } else if goal == nil, !calm, left > 620, mouseSpeed < 500 {
             travel(to: target, then: .sit)
@@ -639,7 +697,8 @@ struct PetBrain {
 
     mutating func hunt() {
         let side: CGFloat = body.x > bounds.midX ? -1 : 1
-        bug = Bug(position: CGPoint(x: body.x + side * 260, y: min(body.y + 210, bounds.maxY - 30)))
+        release(Bug(id: 0, position: CGPoint(x: body.x + side * 260, y: min(body.y + 210, bounds.maxY - 30)), home: body, lured: true))
+        prey = bugs.last?.id
         enter(.stalk)
     }
 
@@ -700,24 +759,167 @@ struct PetBrain {
         }
     }
 
+    // MARK: Flies
+
+    /// Lets one go where you say. She does the rest.
+    mutating func feed(at p: CGPoint) {
+        guard bugs.count < PetBrain.mostBugs else {
+            return
+        }
+        let at = CGPoint(x: min(max(p.x, bounds.minX + 30), bounds.maxX - 30), y: min(max(p.y, bounds.minY + 30), bounds.maxY - 30))
+        // A little up from the pointer, so you can see it.
+        let home = CGPoint(x: at.x, y: min(at.y + 50, bounds.maxY - 50))
+        release(Bug(id: 0, position: at, home: home))
+    }
+
+    private mutating func release(_ bug: Bug) {
+        bugCount += 1
+        bugs.append(Bug(id: bugCount, position: bug.position, home: bug.home, lured: bug.lured))
+    }
+
+    private func nearestBug() -> Bug? {
+        bugs.min { hypot($0.position.x - body.x, $0.position.y - body.y) < hypot($1.position.x - body.x, $1.position.y - body.y) }
+    }
+
+    private mutating func fliesAbout(_ dt: Double) {
+        for i in bugs.indices {
+            bugs[i].age += dt
+            let b = bugs[i]
+            let caught = catching?.id == b.id || (b.id == prey && act == .fly && flight?.catches == true)
+            guard !caught else {
+                continue
+            }
+            let t = b.age + b.seed
+            var want = CGPoint(x: b.home.x + CGFloat(cos(t * 1.7) + 0.5 * sin(t * 3.1)) * 46 * size, y: b.home.y + CGFloat(sin(t * 2.6)) * 30 * size)
+            if act == .sleep {
+                // Nothing to fear, so they come and bother her.
+                let a = t * 2.2
+                want = CGPoint(x: body.x + CGFloat(cos(a)) * 58 * size, y: body.y + 34 * size + CGFloat(sin(a * 1.6)) * 18 * size)
+            } else if b.lured {
+                // Closes in on her, circling.
+                let around = max(80, 210 - b.age * 45) * size
+                want = CGPoint(x: body.x + CGFloat(cos(t * 2.1)) * around, y: body.y + 70 * size + CGFloat(sin(t * 3.3)) * 34 * size)
+            }
+            let ease = CGFloat(1 - exp(-dt * (act == .crouch && b.id == prey ? 1 : 4)))
+            var p = b.position
+            p.x += (want.x - p.x) * ease + CGFloat(sin(t * 31)) * 1.6
+            p.y += (want.y - p.y) * ease + CGFloat(cos(t * 27)) * 1.6
+            bugs[i].position = CGPoint(x: min(max(p.x, bounds.minX + 15), bounds.maxX - 15), y: min(max(p.y, bounds.minY + 15), bounds.maxY - 15))
+        }
+    }
+
+    private mutating func go(after b: Bug) {
+        prey = b.id
+        let far = hypot(b.home.x - body.x, b.home.y - body.y)
+        guard far > 230 * size, !b.lured else {
+            enter(.stalk)
+            return
+        }
+        let side: CGFloat = ground.x < b.home.x ? -1 : 1
+        travel(to: inside(CGPoint(x: b.home.x + side * 105 * size, y: b.home.y - 110 * size)), then: .stalk)
+    }
+
     private mutating func stalk(_ dt: Double) {
-        guard var b = bug else {
+        guard let b = bug else {
             enter(.sit)
             return
         }
-        b.age += dt
-        // It closes in on the pet, circling, with a wobble.
-        let t = b.age + b.seed
-        let around = max(80, 210 - b.age * 45) * size
-        let want = CGPoint(x: body.x + CGFloat(cos(t * 2.1)) * around, y: body.y + 70 * size + CGFloat(sin(t * 3.3)) * 34 * size)
-        let ease = CGFloat(1 - exp(-dt * 4))
-        b.position.x += (want.x - b.position.x) * ease + CGFloat(sin(t * 31)) * 1.6
-        b.position.y += (want.y - b.position.y) * ease + CGFloat(cos(t * 27)) * 1.6
-        b.position.y = min(b.position.y, bounds.maxY - 20)
-        bug = b
         gaze = b.position
-        if b.age > 2.6 {
+        guard time > (b.lured ? 2.6 : 0.7) else {
+            return
+        }
+        // Mostly she pounces. Sometimes, or when it's out of reach, she throws a thread.
+        let reach = hypot(b.position.x - body.x, b.position.y - body.y)
+        if calm || reach > 260 * size || Int.random(in: 0..<3) == 0 {
+            enter(.cast)
+            startCast(b)
+        } else {
             enter(.crouch)
+        }
+    }
+
+    private mutating func startCast(_ b: Bug) {
+        catching = (b.id, b.position, 0)
+        onEvent?(.fwip)
+    }
+
+    /// Where the thread she threw ends for now.
+    var castTip: CGPoint? {
+        guard let c = catching, let b = bugs.first(where: { $0.id == c.id }) else {
+            return nil
+        }
+        let t = CGFloat(min(1, c.time / 0.14))
+        return CGPoint(x: body.x + (b.position.x - body.x) * t, y: body.y + (b.position.y - body.y) * t)
+    }
+
+    /// Pulls in what's on the thread. True once it's eaten, or got away.
+    private mutating func reel(_ dt: Double) -> Bool {
+        guard var c = catching, let i = bugs.firstIndex(where: { $0.id == c.id }) else {
+            catching = nil
+            return true
+        }
+        c.time += dt
+        catching = c
+        gaze = bugs[i].position
+        let t = CGFloat(min(1, max(0, (c.time - 0.2) / 0.4))), eased = t * t
+        bugs[i].position = CGPoint(x: c.from.x + (body.x - c.from.x) * eased, y: c.from.y + (body.y - 6 * size - c.from.y) * eased)
+        guard t >= 1 else {
+            return false
+        }
+        catching = nil
+        eat(bugs[i].id)
+        return true
+    }
+
+    private mutating func eat(_ id: Int) {
+        bugs.removeAll { $0.id == id }
+        prey = nil
+        full = min(7, full + 1)
+        onEvent?(.nom)
+        if full > 4.5, !burped {
+            burped = true
+            untilBurp = 1.3
+        }
+    }
+
+    private mutating func digest(_ dt: Double) {
+        full = max(0, full - dt / 30)
+        if full < 2.5 {
+            burped = false
+        }
+        if let left = untilBurp {
+            untilBurp = left > dt ? left - dt : nil
+            if untilBurp == nil {
+                onEvent?(.word("BUUURP!"))
+            }
+        }
+    }
+
+    // MARK: Typing along
+
+    private mutating func workHard(_ dt: Double, keys: Int) {
+        if keys > 0 {
+            onEvent?(.tap)
+        }
+        untilSmoke -= dt
+        if tempo > PetBrain.fast, tempo < 18, untilSmoke < 0 {
+            untilSmoke = tempo > PetBrain.blazing ? 0.1 : 0.22
+            onEvent?(tempo > PetBrain.blazing ? .flame : .smoke)
+        }
+    }
+
+    /// Calls out the round numbers of a streak.
+    private mutating func cheerOn(from before: Int) {
+        guard energy != .calm else {
+            return
+        }
+        let marks = [50, 100, 200, 300, 500, 750]
+        let passed = marks.last { before < $0 && streak >= $0 } ?? (streak / 500 > before / 500 && streak >= 1000 ? streak / 500 * 500 : nil)
+        if let n = passed {
+            onEvent?(.word("\(n) KEYS!"))
+            if n >= 200 {
+                onEvent?(.confetti)
+            }
         }
     }
 
@@ -750,7 +952,9 @@ struct PetBrain {
                 return
             }
         }
-        if stillFor > PetBrain.napAfter {
+        if let b = nearestBug() {
+            go(after: b)
+        } else if stillFor > PetBrain.napAfter {
             nap()
         } else if keyHeat > 4, away < energy.leash * 2 {
             let seat = ledge
@@ -819,6 +1023,36 @@ struct PetBrain {
                 onEvent?(.confetti)
             }
         }
+        chewing = max(0, chewing - dt)
+        if catching != nil {
+            if reel(dt) {
+                chewing = 1.2
+                untilCast = 1.4
+            }
+            return
+        }
+        if let b = nearestBug() {
+            typingOnThread = false
+            gaze = b.position
+            untilCast -= dt
+            if untilCast < 0 {
+                startCast(b)
+            }
+            return
+        }
+        untilCast = 1
+        if typingOnThread {
+            workHard(dt, keys: lastKeys)
+            if sinceKey > 4.5 {
+                typingOnThread = false
+                if streak >= 120 {
+                    onEvent?(.word(["PHEW!", "DONE?", "NICE!"].randomElement()!))
+                }
+                streak = 0
+            }
+        } else if keyHeat > 4 {
+            typingOnThread = true
+        }
         if stillFor > PetBrain.napAfter, cheer <= 0 {
             enter(.sleep)
         }
@@ -826,7 +1060,8 @@ struct PetBrain {
 
     /// You took hold of her.
     mutating func grab() {
-        bug = nil
+        prey = nil
+        catching = nil
         pouncing = false
         stirred = 0
         let from = body, v = velocity
@@ -867,7 +1102,8 @@ struct PetBrain {
         case .arrive, .fly, .held:
             break
         default:
-            bug = nil
+            prey = nil
+            catching = nil
             pouncing = false
             onEvent?(.boop)
             if calm {
@@ -889,7 +1125,8 @@ struct PetBrain {
         let distance = hypot(p.x - body.x, p.y - body.y)
         let scary: CGFloat = level == 5 ? 700 : level == 4 ? 380 : level == 3 ? 160 : 0
         if distance < scary {
-            bug = nil
+            prey = nil
+            catching = nil
             pouncing = false
             onEvent?(.word("!"))
             let away = max(1, hypot(body.x - p.x, body.y - p.y))
@@ -914,7 +1151,8 @@ struct PetBrain {
         guard act != .arrive, act != .fly, act != .held else {
             return
         }
-        bug = nil
+        prey = nil
+        catching = nil
         if dangling {
             enter(.hang)
             cheer = 4.2

@@ -252,6 +252,8 @@ if CommandLine.arguments.contains("--pet-test") {
         ("dance", 1.3, { $0.celebrate() }), ("type", 1.5, { _ in }), ("dizzy", 0, { _ in }), ("walk", 0.6, { _ in }),
         ("swing", 0.62, { _ in }), ("release", 1.22, { _ in }), ("spin", 5.5, { $0.nap() }), ("sleep", 15, { $0.nap() }),
         ("poked", 15.5, { $0.nap() }), ("woken", 16.3, { $0.nap() }),
+        ("fed", 1.2, { b in (0..<3).forEach { b.feed(at: CGPoint(x: b.body.x + 60 + CGFloat($0) * 30, y: b.body.y + 20)) } }), ("cast", 0.3, { _ in }), ("stuffed", 16, { _ in }),
+        ("busy", 3, { _ in }), ("blazing", 6, { _ in }), ("pause", 3.3, { _ in }), ("hangtype", 4, { $0.grab() }),
         ("held", 0.7, { $0.grab() }), ("hang", 3.4, { $0.grab() }), ("doze", 34, { $0.grab() }),
         ("perch", 1.6, { $0.climb(onto: PetBrain.Ledge(id: 1, frame: CGRect(x: 500, y: 200, width: 600, height: 220))) }),
     ]
@@ -274,7 +276,7 @@ if CommandLine.arguments.contains("--pet-test") {
             drawing.draw(brain, 1.0 / 30)
         }
         start(&brain)
-        for i in 0..<Int((name == "dizzy" ? 4 : when) * 30) + 1 {
+        for i in 0..<Int((name == "dizzy" || name == "cast" ? 40 : when) * 30) + 1 {
             let t = Double(i) / 30
             var keys = 0
             switch name {
@@ -284,7 +286,20 @@ if CommandLine.arguments.contains("--pet-test") {
                 if t >= end, brain.act == .held {
                     brain.release()
                 }
-            case "type": keys = i % 4 == 0 ? 1 : 0
+            case "type": keys = i % 6 == 0 ? 1 : 0
+            case "busy": keys = i % 4 == 0 ? 1 : 0
+            case "blazing": keys = i % 3 == 0 ? 1 : 0
+            case "pause": keys = t < 2 && i % 6 == 0 ? 1 : 0
+            case "stuffed", "cast":
+                if i % 60 == 0, i < 360 {
+                    brain.feed(at: CGPoint(x: brain.body.x + 90, y: brain.body.y + 40))
+                }
+            case "hangtype":
+                mouse = CGPoint(x: 730, y: 420)
+                if t > 1, brain.act == .held {
+                    brain.release()
+                }
+                keys = i % 5 == 0 ? 1 : 0
             case "walk": mouse = CGPoint(x: 1120, y: 300)
             case "swing", "release": mouse = CGPoint(x: 1395, y: 300)
             case "dizzy": mouse = CGPoint(x: brain.body.x + 100 * cos(t * 9), y: brain.body.y + 100 * sin(t * 9))
@@ -300,6 +315,9 @@ if CommandLine.arguments.contains("--pet-test") {
             let began = CACurrentMediaTime()
             drawing.draw(brain, 1.0 / 30)
             slowest = max(slowest, CACurrentMediaTime() - began)
+            if name == "cast", let c = brain.catching, c.time > 0.22 {
+                break
+            }
             if name == "dizzy", brain.act == .dizzy, brain.time > 0.6 {
                 break
             }
@@ -335,7 +353,7 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                 let board = PetBrain.Ledge(id: 2, frame: CGRect(x: screen.width / 2 - 200, y: 60, width: 400, height: 380))
                 brain.ledges = { (gaming > 0 ? [board] : []) + (window.isEmpty ? [] : [PetBrain.Ledge(id: 1, frame: window)]) }
                 brain.seat = { gaming > 0 ? board : nil }
-                var inAct = 0.0, last = brain.act, restless = 0.0
+                var inAct = 0.0, last = brain.act, restless = 0.0, hungry = 0.0, flies = 0
                 for _ in 0..<(30 * 60 * 40) {
                     let dt = 1.0 / 30
                     pause -= dt
@@ -358,6 +376,7 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     case 0, 1: brain.grab()
                     case 2...40: brain.release()
                     case 41...50: brain.tap()
+                    case 51...62: (0...Int.random(in: 0...9)).forEach { _ in brain.feed(at: CGPoint(x: .random(in: 0...screen.width), y: .random(in: 0...screen.height))) }
                     default: break
                     }
                     if Int.random(in: 0..<900) == 0 {
@@ -374,10 +393,12 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     // Changing its mind many times a second.
                     restless = max(0, restless - dt) + (brain.act == last ? 0 : 0.5)
                     let flickers = restless > 4
+                    hungry = brain.bugs.isEmpty || brain.bugs.count < flies || brain.act == .sleep || brain.act == .held ? 0 : hungry + dt
+                    flies = brain.bugs.count
                     last = brain.act
                     let p = brain.body, loose = brain.airborne || brain.onWeb
                     let lost = !p.x.isFinite || !p.y.isFinite || !bounds.insetBy(dx: loose ? -60 : -1, dy: loose ? -70 : -1).contains(p)
-                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type, .hang, .held].contains(brain.act)
+                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type, .hang, .held].contains(brain.act) || hungry > 90
                     if lost || stuck || flickers {
                         problems += 1
                         if problems < 12 {
@@ -385,6 +406,7 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                         }
                         if stuck {
                             inAct = 0
+                            hungry = 0
                         }
                     }
                 }

@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var soundItem: NSMenuItem?
     private var toolbarItem: NSMenuItem?
     private var petItem: NSMenuItem?
+    private var feedItem: NSMenuItem?
     private var bubblesItem: NSMenuItem?
     private let pet = Pet()
     private let bubbles = BubbleWrap()
@@ -116,6 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pet = NSMenuItem(title: "", action: #selector(togglePet), keyEquivalent: "")
         petItem = pet
         menu.addItem(pet)
+        let feed = NSMenuItem(title: "", action: #selector(feedPet), keyEquivalent: "")
+        feedItem = feed
+        menu.addItem(feed)
         let bubbles = NSMenuItem(title: "", action: #selector(toggleBubbles), keyEquivalent: "")
         bubblesItem = bubbles
         menu.addItem(bubbles)
@@ -193,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mines.onWin = { [weak self] in self?.pet.celebrate() }
         mines.onBoom = { [weak self] in self?.pet.click(at: $0, level: 5) }
         automation.onMines = { [weak self] in self?.toggleMines() }
+        automation.onFeed = { [weak self] in self?.feedPet() }
         automation.onBubbles = { [weak self] in self?.toggleBubbles() }
         automation.onDone = { [weak self] word in
             self?.bubbles.close()
@@ -200,6 +205,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.overlay.play(.boom)
             Announcement.show(word)
         }
+    }
+
+    /// Calls her first if she isn't out.
+    @objc private func feedPet() {
+        if !Preferences.deskPet {
+            Preferences.deskPet = true
+        }
+        pet.feed()
     }
 
     @objc private func toggleMines() {
@@ -265,6 +278,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toolbarItem?.state = overlay.toolbarShown ? .on : .off
         petItem?.title = "Desk Pet    \(Preferences.petShortcut.display)"
         petItem?.state = Preferences.deskPet ? .on : .off
+        feedItem?.title = "Feed Her a Fly    \(Preferences.feedShortcut.display)"
+        feedItem?.isHidden = !Preferences.deskPet
         bubblesItem?.title = "Bubble Wrap    \(Preferences.bubblesShortcut.display)"
         bubblesItem?.state = bubbles.isOpen ? .on : .off
         minesItem?.title = "Minesweeper    \(Preferences.minesShortcut.display)"
@@ -310,6 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .pet: togglePet()
         case .bubbles: toggleBubbles()
         case .mines: toggleMines()
+        case .feed: feedPet()
         }
     }
 

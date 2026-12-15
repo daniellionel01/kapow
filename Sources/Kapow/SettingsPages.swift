@@ -114,6 +114,9 @@ private struct GeneralPage: View {
                 Row("Call her or send her home") {
                     ShortcutField(shortcut: Preferences.petShortcut, model: model) { model.applyShortcut($0, for: .pet) }
                 }
+                Row("Feed her", detail: "Lets a fly go at the pointer. The more she eats, the rounder she gets.") {
+                    ShortcutField(shortcut: Preferences.feedShortcut, model: model) { model.applyShortcut($0, for: .feed) }
+                }
                 Row("Bubble wrap", detail: "Covers the screen in bubbles to pop. Drag to run over them, hold to blast a patch, right-click for a whole row. Esc closes it.") {
                     ShortcutField(shortcut: Preferences.bubblesShortcut, model: model) { model.applyShortcut($0, for: .bubbles) }
                 }
