@@ -233,6 +233,9 @@ private struct AppearancePage: View {
                         .frame(width: 226)
                         .focusable(false)
                 }
+                Row("Universe glitch", detail: "Now and then, the biggest hits turn the hand into another one for a second.") {
+                    SettingSwitch(isOn: model.binding({ Preferences.universeGlitch }, { Preferences.universeGlitch = $0 }))
+                }
                 Row("Your own words", detail: "For the big hits, separated by commas. Leave it empty for BAM, THWACK and KAPOW!") {
                     TextField("SHIPPED!, MERGED!", text: model.binding({ Preferences.comicWords }, { Preferences.comicWords = $0 }))
                         .textFieldStyle(.roundedBorder)

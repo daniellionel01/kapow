@@ -63,6 +63,37 @@ if CommandLine.arguments.contains("--comic-test") {
     exit(0)
 }
 
+// Renders a hit that glitches the hand into each other universe in turn, then back.
+if CommandLine.arguments.contains("--glitch-test") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 640, height: 480)
+    let spot = CGPoint(x: 300, y: 230)
+    let others = PointerStyle.comicRed.otherUniverses
+    let ctx = CGContext.rgba(width: Int(size.width) * (others.count + 1), height: Int(size.height))!
+    let view = ArmView(frame: NSRect(origin: .zero, size: size))
+    view.setStyle(.comicRed)
+    view.aim(cursor: spot)
+    for column in 0...others.count {
+        if column < others.count, let asset = others[column].assetName.flatMap(HandAsset.read) {
+            view.glitch(into: asset)
+            view.comic.step()
+        }
+        ctx.saveGState()
+        ctx.translateBy(x: CGFloat(column) * size.width, y: 0)
+        ctx.clip(to: CGRect(origin: .zero, size: size))
+        ctx.setFillColor(CGColor(gray: column % 2 == 0 ? 0.95 : 0.13, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: size))
+        view.aim(cursor: spot)
+        view.layer?.render(in: ctx)
+        ctx.restoreGState()
+        let glitched = view.isGlitched
+        RunLoop.main.run(until: Date().addingTimeInterval(1.8))
+        print("column \(column): glitched=\(glitched), a moment later=\(view.isGlitched), style=\(view.style.rawValue)")
+    }
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--glitch-test") ?? "/tmp/glitch.png")
+    exit(0)
+}
+
 // Renders a charge building up and its blast, and prints the level at each frame.
 if CommandLine.arguments.contains("--charge-test") {
     _ = NSApplication.shared

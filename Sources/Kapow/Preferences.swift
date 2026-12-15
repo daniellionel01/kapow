@@ -145,7 +145,7 @@ enum Preferences {
         case restFade, restFadeSeconds, handInScreenshots, textFont, shapeTool, whiteboardStyle, showShortcuts
         case hideWhileScrolling
         case loupeMagnification, loupeSize
-        case comicEffects, comicStrength, comicWords
+        case comicEffects, comicStrength, comicWords, universeGlitch
     }
 
     /// Registers the defaults that aren't false or empty the first time a setting is read.
@@ -167,6 +167,7 @@ enum Preferences {
             Key.swingHeight.rawValue: 1.0,
             Key.tapRing.rawValue: true,
             Key.comicEffects.rawValue: true,
+            Key.universeGlitch.rawValue: true,
             Key.comicStrength.rawValue: 1.0,
             Key.pointerMode.rawValue: true,
             Key.restFadeSeconds.rawValue: 3.0,
@@ -248,6 +249,12 @@ enum Preferences {
     static var comicEffects: Bool {
         get { bool(.comicEffects) }
         set { set(newValue, .comicEffects) }
+    }
+
+    /// Now and then, one of the biggest hits turns the hand into another one for a moment.
+    static var universeGlitch: Bool {
+        get { bool(.universeGlitch) }
+        set { set(newValue, .universeGlitch) }
     }
 
     /// The words for big hits as typed in Settings, separated by commas. Empty means the built-in ones.

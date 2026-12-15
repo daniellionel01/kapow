@@ -30,6 +30,11 @@ struct HandAsset {
         return asset
     }
 
+    /// Reads a hand without the cache, which belongs to the main thread, so it can run on another.
+    static func read(_ name: String) -> HandAsset? {
+        loadImage(name).flatMap(measure)
+    }
+
     private static func touch(_ name: String) {
         recent.removeAll { $0 == name }
         recent.append(name)

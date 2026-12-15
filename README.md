@@ -18,6 +18,9 @@ based on [TinyHand](https://github.com/nilbuild/tinyhand).
 | **⌃⌥H** or click the menu bar icon | Turn the pointer on or off |
 | Hold **⌥** | Tap and draw without clicking your apps |
 
+Now and then, one of the biggest hits knocks the hand into another universe for a second: pixel, noir, watercolor and
+more.
+
 Put your own words in the bursts, like SHIPPED! or a teammate's name, in Settings → Appearance → Pointer.
 
 Clicks work as usual in your apps. Effects can be resized or turned off in Settings → Appearance → Pointer. With the

@@ -42,7 +42,17 @@ final class ComicFX {
     private var lastFocus: TimeInterval = 0
     private var lastPalette = -1
 
-    var isRunning: Bool { !bursts.isEmpty }
+    var isRunning: Bool { !bursts.isEmpty || settling > 0 }
+
+    /// Frames to keep going with nothing left to draw, so the hand can finish shaking.
+    private var settling = 0
+
+    func settle(animated: Bool = true) {
+        settling = 8
+        if animated {
+            run()
+        }
+    }
 
     /// The charge building up while the button is held, if any.
     private(set) var charge: ComicCharge?
@@ -122,9 +132,10 @@ final class ComicFX {
             return false
         }
         charge?.advance()
+        settling = max(0, settling - 1)
         onFrame?()
         CATransaction.commit()
-        if bursts.isEmpty && charge == nil {
+        if !isRunning && charge == nil {
             timer?.invalidate()
             timer = nil
         }
@@ -134,6 +145,7 @@ final class ComicFX {
         cancelCharge()
         bursts.forEach { $0.layer.removeFromSuperlayer() }
         bursts = []
+        settling = 0
         timer?.invalidate()
         timer = nil
         onFrame?()
