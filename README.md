@@ -35,8 +35,8 @@ corner and goes to sleep.
 - **Wake her** when she's asleep: click her. The first click only gets a grumble.
 - **Feed her** with **⌃⌥F**, which lets a fly go at the pointer. She pounces on it, reels it in, drops on it from above or
   swings through it. Let a few go and she may build a web to catch them in. She gets rounder the more she eats.
-- **Type**, and she weaves: one thread for each key, until the web is finished and drifts away. She only knows how many keys
-  you press, not which ones.
+- **Type**, and she weaves along with your keys. When the web is finished she plucks it, reels it in and eats it. She only
+  knows how many keys you press, not which ones.
 - **Circle her** with the pointer and she gets dizzy.
 - **Set off a big hit** nearby and she runs.
 

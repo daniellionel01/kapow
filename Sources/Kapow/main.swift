@@ -508,7 +508,7 @@ if let folder = argument(after: "--pet-film") {
             cues.removeFirst()
             cue.1(&brain)
         }
-        brain.update(1.0 / 30, mouse: mouse, keys: t > 2.5 && t < 7 && i % 2 == 0 ? 1 : 0)
+        brain.update(1.0 / 30, mouse: mouse, keys: t > 2.5 && t < 8 && i % 2 == 0 ? 1 : 0)
         drawing.draw(brain, 1.0 / 30)
         if acts.last != brain.act {
             acts.append(brain.act)

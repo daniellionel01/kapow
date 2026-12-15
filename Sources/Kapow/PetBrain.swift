@@ -200,7 +200,7 @@ struct PetBrain {
 
     /// Keys a second, smoothed.
     private var tempo = 0.0
-    /// Threads woven so far, one for each key while she was at it.
+    /// Keys pressed while she was weaving.
     private(set) var threads = 0
     /// The side she weaves on: the one with more room.
     private(set) var weavingSide: CGFloat = 1

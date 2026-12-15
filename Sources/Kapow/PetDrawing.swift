@@ -242,7 +242,7 @@ final class PetDrawing {
         case .sleep: return brain.stirred > 0 ? .stirring : .asleep
         case .enjoy: return .happy
         case .held: return hypot(brain.velocity.dx, brain.velocity.dy) > 260 ? .happy : .awake
-        case .hang: return brain.cheer > 0 ? .proud : brain.chewing > 0 ? .chewing : !brain.catching.isEmpty ? .focused : brain.typing && weaving.sinceDone < 1.2 ? .happy : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
+        case .hang: return brain.cheer > 0 ? .proud : brain.chewing > 0 ? .chewing : !brain.catching.isEmpty ? .focused : brain.typing && weaving.proud ? .happy : brain.typing && weaving.sinceEaten < 0.8 ? .chewing : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
         case .dance: return .proud
         case .dizzy: return .dizzy
         case .panic: return .scared
@@ -251,7 +251,7 @@ final class PetDrawing {
         case .bungee, .lurk: return brain.chewing > 0 ? .chewing : brain.act == .bungee && (0.5...1).contains(brain.time) ? .happy : .awake
         case .tightrope: return (1.8...2.6).contains(brain.time) ? .scared : .focused
         case .preen: return .happy
-        case .type: return weaving.sinceDone < 1.2 ? .happy : .awake
+        case .type: return weaving.proud ? .happy : weaving.sinceEaten < 0.8 ? .chewing : .awake
         case .stretch: return brain.time < 1.3 ? .yawn : .happy
         case .wave: return .happy
         case .arrive: return .awake
@@ -299,8 +299,12 @@ final class PetDrawing {
         if woven > 0 {
             pawBeat[brain.threads % 2] = 0.12
         }
+        if weaving.reeling {
+            // Hand over hand.
+            pawBeat[Int(clock * 12) % 2] = 0.12
+        }
         let side = brain.weavingSide
-        weaving.update(dt, keys: woven, weaving: brain.typing, centre: CGPoint(x: brain.body.x + side * 76 * k, y: brain.body.y + 13 * k), side: side)
+        weaving.update(dt, keys: woven, weaving: brain.typing, centre: CGPoint(x: brain.body.x + side * 83 * k, y: brain.body.y + 15 * k), side: side)
 
         // Turned over in a flip, leaning into a walk, swinging from a thread.
         var tilt: CGFloat = 0
