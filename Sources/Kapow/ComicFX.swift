@@ -284,6 +284,7 @@ final class ComicBurst {
     private let frameCount: Int
     private let wordPath: CGPath?
     private let webAngles: [(angle: CGFloat, length: CGFloat)]
+    private let silk: SilkLayer?
     private let debris: [(angle: CGFloat, speed: CGFloat, size: CGFloat, star: Bool)]
     private var frame = 0
 
@@ -317,6 +318,7 @@ final class ComicBurst {
                 ComicBurst.lettering($0, size: unit * [0, 0, 52, 72, 98][level - 1], maxWidth: bounds.width * 0.6)
             }
             webAngles = []
+            silk = nil
             debris = (0..<[0, 4, 7, 11, 16][level - 1]).map { i in
                 (CGFloat.random(in: 0..<2 * .pi), .random(in: 0.7...1.5), .random(in: 0.06...0.13), i % 3 == 0)
             }
@@ -324,12 +326,16 @@ final class ComicBurst {
             radius = unit * 92
             frameCount = 9
             wordPath = ComicBurst.lettering("FWIP!", size: unit * 40, maxWidth: bounds.width * 0.6)
-            let n = 11
+            silk = SilkLayer(unit: unit * 1.35)
+            let n = 10
             let turn = CGFloat.random(in: 0..<1)
             webAngles = (0..<n).map { i in
                 ((CGFloat(i) + turn + .random(in: -0.24...0.24)) / CGFloat(n) * 2 * .pi, .random(in: 0.8...1.15))
             }
             debris = []
+        }
+        if let silk = silk {
+            layer.addSublayer(silk.layer)
         }
         for l in [focus, focusLight, ghostCyan, ghostMagenta, body, dots, core, ticks, bits, wordCyan, wordMagenta, wordBack, word] {
             l.lineJoin = .miter
@@ -445,33 +451,40 @@ final class ComicBurst {
     private func drawWeb() {
         let grow: [CGFloat] = [0.3, 0.8, 1.12, 0.98, 1.02, 1.0]
         let r = radius * grow[min(frame, grow.count - 1)]
-        let path = CGMutablePath()
-        for spoke in webAngles {
-            path.move(to: .zero)
-            path.addLine(to: ComicBurst.polar(spoke.angle, r * spoke.length))
+        let thin = 1 - ending
+        guard thin > 0, let silk = silk else {
+            self.silk?.show(nil)
+            return
         }
-        for ring in [0.22, 0.42, 0.65, 0.9] as [CGFloat] {
-            for (i, spoke) in webAngles.enumerated() {
-                let next = webAngles[(i + 1) % webAngles.count]
-                let a = ComicBurst.polar(spoke.angle, r * ring * spoke.length)
-                let b = ComicBurst.polar(next.angle, r * ring * next.length)
-                if i == 0 {
-                    path.move(to: a)
+        let web = Silk(unit: unit * 1.35)
+        func at(_ i: Int, _ share: CGFloat) -> CGPoint {
+            let spoke = webAngles[i % webAngles.count]
+            return ComicBurst.polar(spoke.angle, r * share * spoke.length)
+        }
+        for i in webAngles.indices {
+            web.thread(.zero, at(i, 1), width: 1.3 * thin)
+            web.fork(at(i, 1), from: .zero, width: 0.9 * thin, seed: i)
+        }
+        for (n, ring) in ([0.28, 0.58, 0.92] as [CGFloat]).enumerated() {
+            for i in webAngles.indices {
+                let a = at(i, ring), b = at(i + 1, ring), id = n * 20 + i
+                // Threads sag towards the middle between spokes, and some are laid double or tied together.
+                let bend = CGPoint(x: (a.x + b.x) * 0.4, y: (a.y + b.y) * 0.4)
+                web.thread(a, bend, b, width: 0.85 * thin)
+                if n > 0, Silk.noise(id, 70) < 0.3 {
+                    web.thread(a, CGPoint(x: bend.x * 0.84, y: bend.y * 0.84), b, width: 0.5 * thin)
+                } else if n > 0, Silk.noise(id, 70) > 0.8 {
+                    let m = CGPoint(x: (a.x + b.x) * 0.45, y: (a.y + b.y) * 0.45)
+                    web.thread(m, CGPoint(x: m.x * 0.72, y: m.y * 0.72), width: 0.5 * thin)
                 }
-                // Threads sag towards the middle between spokes.
-                path.addQuadCurve(to: b, control: CGPoint(x: (a.x + b.x) * 0.5 * 0.8, y: (a.y + b.y) * 0.5 * 0.8))
+                if n > 0, Silk.noise(id, 71) > 0.75 {
+                    web.drop(a, 2.2 * unit * 1.5 * thin)
+                }
             }
         }
-        let thin = 1 - ending
-        for (l, color, width, dx) in [(ghostCyan, ComicBurst.cyan, 3, -4), (ghostMagenta, ComicBurst.magenta, 3, 4),
-                                      (body, ComicBurst.ink, 6, 0), (core, ComicBurst.white, 2.6, 0)] as [(CAShapeLayer, CGColor, CGFloat, CGFloat)] {
-            l.path = thin > 0 ? path : nil
-            l.lineJoin = .round
-            l.lineCap = .round
-            l.strokeColor = color
-            l.lineWidth = unit * width * max(0.15, thin)
-            l.position = CGPoint(x: center.x + dx * unit * thin, y: center.y)
-        }
+        web.lump(.zero, 3.2 * unit * 1.5 * thin)
+        silk.show(web)
+        silk.place(at: center, apart: 1.3 * thin)
     }
 
     /// Scraps of ink and little stars thrown out of the burst.
