@@ -14,7 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var soundItem: NSMenuItem?
     private var toolbarItem: NSMenuItem?
     private var petItem: NSMenuItem?
+    private var bubblesItem: NSMenuItem?
     private let pet = Pet()
+    private let bubbles = BubbleWrap()
     private var hotKeys: [ShortcutKind: UInt32] = [:]
     private lazy var automation = Automation(overlay: overlay) { [weak self] in
         self?.openSettings()
@@ -46,13 +48,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         overlay.extraPassThrough = { [weak self] in
             guard self?.statusItem.isVisible == true, let frame = self?.statusItem.button?.window?.frame else {
-                return []
+                return self?.bubbles.frame.map { [$0] } ?? []
             }
-            return [frame]
+            return [frame] + (self?.bubbles.frame.map { [$0] } ?? [])
         }
         setupStatusItem()
         setupSettings()
         setupPet()
+        setupBubbles()
         registerHotKeys()
 
         overlay.onNeedsPermission = { [weak self] in
@@ -110,6 +113,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pet = NSMenuItem(title: "", action: #selector(togglePet), keyEquivalent: "")
         petItem = pet
         menu.addItem(pet)
+        let bubbles = NSMenuItem(title: "", action: #selector(toggleBubbles), keyEquivalent: "")
+        bubblesItem = bubbles
+        menu.addItem(bubbles)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
@@ -153,6 +159,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(forName: Preferences.changed, object: nil, queue: .main) { [weak self] _ in
             self?.pet.setOut(Preferences.deskPet)
         }
+    }
+
+    private func setupBubbles() {
+        bubbles.play = { [weak self] in self?.overlay.play($0) }
+        bubbles.onChanged = { [weak self] in
+            self?.overlay.playing = self?.bubbles.isOpen ?? false
+        }
+        overlay.stopPlaying = { [weak self] in self?.bubbles.close() }
+        automation.onBubbles = { [weak self] in self?.toggleBubbles() }
+        automation.onDone = { [weak self] word in
+            self?.bubbles.close()
+            self?.pet.celebrate()
+            self?.overlay.play(.boom)
+            Announcement.show(word)
+        }
+    }
+
+    @objc private func toggleBubbles() {
+        bubbles.toggle()
     }
 
     @objc private func togglePet() {
@@ -208,6 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toolbarItem?.state = overlay.toolbarShown ? .on : .off
         petItem?.title = "Desk Pet    \(Preferences.petShortcut.display)"
         petItem?.state = Preferences.deskPet ? .on : .off
+        bubblesItem?.title = "Bubble Wrap    \(Preferences.bubblesShortcut.display)"
+        bubblesItem?.state = bubbles.isOpen ? .on : .off
         permissionItem?.isHidden = AXIsProcessTrusted()
     }
 
@@ -247,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.toggleWhiteboard()
         case .toolbar: overlay.toggleToolbar()
         case .pet: togglePet()
+        case .bubbles: toggleBubbles()
         }
     }
 

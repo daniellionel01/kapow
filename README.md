@@ -32,6 +32,22 @@ with the pointer off too, and never gets in the way of a click.
 
 ![The desk pet](docs/pet.png)
 
+### Bubble wrap
+
+Press **⌃⌥B** to cover the screen in bubble wrap. Click to pop, drag to run over a line, hold to blast a patch, and
+right-click to run along a row. Gold ones take their neighbours with them. Popped bubbles are see-through, so you can
+keep an eye on what you're waiting for. Your apps get no clicks until you press **Esc**.
+
+![Bubble wrap](docs/bubbles.png)
+
+To be told when the wait is over, end a command with:
+
+```sh
+npm run build; open -g kapow://done
+```
+
+That closes the bubble wrap and bursts DONE! across the screen. `kapow://done/SHIPPED!` says something else.
+
 ### Settings
 
 The hand floats at the pointer like a cursor. To hold it on a stick from the bottom of the screen, as in TinyHand, turn

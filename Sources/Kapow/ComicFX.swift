@@ -86,7 +86,8 @@ final class ComicFX {
     }
 
     /// Starts an effect at `p`. With `animated` off nothing moves until `step()` is called, for tests.
-    func fire(_ kind: Kind, at p: CGPoint, in bounds: CGRect, strength: CGFloat, animated: Bool = true) {
+    /// `word` takes the place of a random one, and `hold` keeps the effect up for that many more frames.
+    func fire(_ kind: Kind, at p: CGPoint, in bounds: CGRect, strength: CGFloat, animated: Bool = true, word: String? = nil, hold: Int = 0) {
         while bursts.count >= ComicFX.maxBursts {
             bursts.removeFirst().layer.removeFromSuperlayer()
         }
@@ -101,7 +102,7 @@ final class ComicFX {
             palette = (palette + 1) % ComicBurst.palettes.count
         }
         lastPalette = palette
-        let burst = ComicBurst(kind, at: p, in: bounds, strength: strength, palette: palette, focus: focus)
+        let burst = ComicBurst(kind, at: p, in: bounds, strength: strength, palette: palette, focus: focus, word: word, hold: hold)
         bursts.append(burst)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -299,7 +300,8 @@ final class ComicBurst {
         return 0
     }
 
-    init(_ kind: ComicFX.Kind, at p: CGPoint, in bounds: CGRect, strength: CGFloat, palette: Int, focus focusLines: Bool) {
+    init(_ kind: ComicFX.Kind, at p: CGPoint, in bounds: CGRect, strength: CGFloat, palette: Int, focus focusLines: Bool,
+         word text: String? = nil, hold: Int = 0) {
         self.kind = kind
         self.bounds = bounds
         self.focusLines = focusLines
@@ -310,8 +312,8 @@ final class ComicBurst {
         switch kind {
         case .hit(let level):
             radius = unit * [26, 40, 58, 78, 104][level - 1]
-            frameCount = ComicBurst.frames[level] ?? 6
-            wordPath = ComicBurst.word(for: level).flatMap {
+            frameCount = (ComicBurst.frames[level] ?? 6) + hold
+            wordPath = (text ?? ComicBurst.word(for: level)).flatMap {
                 ComicBurst.lettering($0, size: unit * [0, 0, 52, 72, 98][level - 1], maxWidth: bounds.width * 0.6)
             }
             webAngles = []

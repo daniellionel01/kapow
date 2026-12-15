@@ -67,6 +67,18 @@ final class OverlayController {
     private static let shiftTapMax: TimeInterval = 0.3
     private static let shiftDoubleMax: TimeInterval = 0.35
     var onActiveChanged: (() -> Void)?
+    /// While the bubble wrap is open, it takes the clicks and draws its own effects.
+    var playing = false {
+        didSet {
+            // Sends the next click to the right place even if the mouse hasn't moved.
+            armView.comic.cancelCharge()
+            wake()
+            if isActive {
+                tick()
+            }
+        }
+    }
+    var stopPlaying: (() -> Void)?
     /// A click's place on the screen, and how hard it hit.
     var onHit: ((CGPoint, Int) -> Void)?
     var onNeedsPermission: (() -> Void)?
@@ -122,7 +134,9 @@ final class OverlayController {
             self.toolbar.closeTray(unlessAt: NSEvent.mouseLocation)
             self.armView.press()
             self.armView.held = true
-            if Preferences.comicEffects, let p = self.localMouse() {
+            if self.playing {
+                self.armView.jab()
+            } else if Preferences.comicEffects, let p = self.localMouse() {
                 self.comicHit(at: p, right: right, level: self.combo.hit())
                 if !right {
                     self.armView.charge(at: p)
@@ -143,8 +157,12 @@ final class OverlayController {
                 return
             }
             let bar = OverlayController.cgRect(OverlayController.menuBarRect(screen))
-            if bar.contains(location) {
+            if bar.contains(location), self?.playing == false {
                 self?.menuOpeningUntil = Date().addingTimeInterval(1)
+            }
+            if self?.playing == true {
+                self?.armView.press()
+                self?.armView.jab()
             }
             self?.noteButtonEvent()
         }
@@ -1139,7 +1157,7 @@ final class OverlayController {
         // Esc cancels a screenshot rather than turning the pointer off.
         // While something covers the screen (loupe, spotlight, whiteboard), Esc ends it even when other keys
         // go to your apps, since there's no other quick way out.
-        let covering = armView.loupe.isOn || armView.spotlightOn || whiteboardStyle != nil
+        let covering = armView.loupe.isOn || armView.spotlightOn || whiteboardStyle != nil || playing
         setEscEnabled(menuRects.isEmpty && !ownMenuOpen && (!through || covering) && !inputTap.capturing
                       && !textEditor.isEditing)
 
@@ -1202,6 +1220,10 @@ final class OverlayController {
 
     /// Turns off the loupe, the spotlight and the whiteboard. False when none of them was on.
     private func closeCovers() -> Bool {
+        if playing {
+            stopPlaying?()
+            return true
+        }
         var closed = false
         if armView.loupe.isOn {
             setLoupe(false)
@@ -1495,7 +1517,7 @@ final class OverlayController {
         checkPermission()
 
         let local = CGPoint(x: mouse.x - screen.frame.origin.x, y: mouse.y - screen.frame.origin.y)
-        armView.canSwing = Preferences.comicEffects && Preferences.webSwing && isActive && !normalCursor && downPoint == nil
+        armView.canSwing = Preferences.comicEffects && Preferences.webSwing && isActive && !playing && !normalCursor && downPoint == nil
             && !armView.loupe.isOn && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         armView.aim(cursor: local)
         checkCharge(local)

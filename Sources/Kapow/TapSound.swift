@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 
 enum TapSoundChoice: String, CaseIterable {
-    case thock, click, tock, clack, typewriter, snap, wood, pop, boop, blip, coin, pew, squeak, quack, chirp, bam, boom, fwip
+    case thock, click, tock, clack, typewriter, snap, wood, pop, boop, blip, coin, pew, squeak, quack, chirp, bam, boom, fwip, bubble
 
     var title: String {
         switch self {
@@ -24,6 +24,7 @@ enum TapSoundChoice: String, CaseIterable {
         case .bam: return "Comic bam"
         case .boom: return "Comic boom"
         case .fwip: return "Web fwip"
+        case .bubble: return "Bubble wrap"
         }
     }
 }

@@ -11,13 +11,14 @@ struct Shortcut: Equatable {
     static let clearDefault = Shortcut(keyCode: UInt32(kVK_ANSI_X), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥X")
     static let loupeDefault = Shortcut(keyCode: UInt32(kVK_ANSI_Z), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥Z")
     static let whiteboardDefault = Shortcut(keyCode: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥W")
+    static let bubblesDefault = Shortcut(keyCode: UInt32(kVK_ANSI_B), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥B")
     static let petDefault = Shortcut(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥P")
     static let toolbarDefault = Shortcut(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥T")
 }
 
 /// The global shortcuts, each saved and registered on its own.
 enum ShortcutKind: CaseIterable {
-    case toggle, clear, loupe, whiteboard, toolbar, pet
+    case toggle, clear, loupe, whiteboard, toolbar, pet, bubbles
 
     /// What the shortcut does, to finish "the shortcut to …".
     var job: String {
@@ -28,6 +29,7 @@ enum ShortcutKind: CaseIterable {
         case .whiteboard: return "open or close the whiteboard"
         case .toolbar: return "hide or show the toolbar"
         case .pet: return "call the desk pet or send it home"
+        case .bubbles: return "open or close the bubble wrap"
         }
     }
 
@@ -39,6 +41,7 @@ enum ShortcutKind: CaseIterable {
         case .whiteboard: return .whiteboardDefault
         case .toolbar: return .toolbarDefault
         case .pet: return .petDefault
+        case .bubbles: return .bubblesDefault
         }
     }
 }
@@ -142,6 +145,7 @@ enum Preferences {
         case whiteboardShortcut = "shortcut.whiteboard"
         case toolbarShortcut = "shortcut.toolbar"
         case petShortcut = "shortcut.pet"
+        case bubblesShortcut = "shortcut.bubbles"
         case pointerSize, showShadow, fadeSeconds, penSize, trailDelay, trailSpeed, swingHeight, tapRing, screenshotFolder
         case handSound = "sound.hands"
         case tapSound, interactKeepsHand, pointerMode, turnOnAtLaunch, doubleShiftClickThrough, interactKey
@@ -214,6 +218,11 @@ enum Preferences {
         set { saveShortcut(newValue, .petShortcut) }
     }
 
+    static var bubblesShortcut: Shortcut {
+        get { loadShortcut(.bubblesShortcut) ?? .bubblesDefault }
+        set { saveShortcut(newValue, .bubblesShortcut) }
+    }
+
     /// The little spider that lives on the screen. It works with the pointer off too.
     static var deskPet: Bool {
         get { bool(.deskPet) }
@@ -228,6 +237,7 @@ enum Preferences {
         case .whiteboard: return whiteboardShortcut
         case .toolbar: return toolbarShortcut
         case .pet: return petShortcut
+        case .bubbles: return bubblesShortcut
         }
     }
 
@@ -239,6 +249,7 @@ enum Preferences {
         case .whiteboard: whiteboardShortcut = s
         case .toolbar: toolbarShortcut = s
         case .pet: petShortcut = s
+        case .bubbles: bubblesShortcut = s
         }
     }
 

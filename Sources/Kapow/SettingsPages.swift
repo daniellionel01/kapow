@@ -97,12 +97,15 @@ private struct GeneralPage: View {
                     ShortcutField(shortcut: Preferences.toolbarShortcut, model: model) { model.applyShortcut($0, for: .toolbar) }
                 }
             }
-            Card(title: "Company") {
+            Card(title: "While you wait") {
                 Row("Desk pet", detail: "A small ink spider that follows the pointer, naps when you stop and likes being petted. It works with the pointer off too.") {
                     SettingSwitch(isOn: model.binding({ Preferences.deskPet }, { Preferences.deskPet = $0 }))
                 }
                 Row("Call it or send it home") {
                     ShortcutField(shortcut: Preferences.petShortcut, model: model) { model.applyShortcut($0, for: .pet) }
+                }
+                Row("Bubble wrap", detail: "Covers the screen in bubbles to pop. Drag to run over them, hold to blast a patch, right-click for a whole row. Esc closes it.") {
+                    ShortcutField(shortcut: Preferences.bubblesShortcut, model: model) { model.applyShortcut($0, for: .bubbles) }
                 }
             }
             if let error = model.shortcutError {

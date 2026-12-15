@@ -8,6 +8,9 @@ final class Automation {
 
     private let overlay: OverlayController
     private let openSettings: () -> Void
+    var onBubbles: (() -> Void)?
+    /// The wait is over: what to announce.
+    var onDone: ((String) -> Void)?
 
     init(overlay: OverlayController, openSettings: @escaping () -> Void) {
         self.overlay = overlay
@@ -47,6 +50,11 @@ final class Automation {
             setSound(argument)
         case "loupe":
             setLoupe(argument)
+        case "bubbles":
+            onBubbles?()
+        case "done":
+            let word = (argument ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased().prefix(16)
+            onDone?(word.isEmpty ? "DONE!" : String(word))
         case "pet":
             switch argument {
             case "on": Preferences.deskPet = true
