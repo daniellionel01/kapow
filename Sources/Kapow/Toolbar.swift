@@ -829,9 +829,19 @@ final class Toolbar {
         return rep
     }
 
+    /// For the toolbar test: whether a pointer resting on a button gets its tooltip.
+    func tipAppears(revealed: Bool) -> Bool {
+        setRevealed(revealed)
+        Button.onHover?(loupeButton, true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        defer { hideTip() }
+        return tipPanel.isVisible
+    }
+
     private func scheduleTip(for button: Button) {
         tipShow?.cancel()
-        guard let tip = button.tip, !tip.isEmpty else {
+        // A hidden toolbar is only see-through, so its buttons still notice the pointer.
+        guard revealed, let tip = button.tip, !tip.isEmpty else {
             hideTip()
             return
         }
