@@ -93,10 +93,14 @@ struct PetBrain {
         /// Going in for good, as you sent her home.
         case leave
         case spin, sleep
+        /// Between two threads while you pull her back, on her way after you let go, and flat against what she hit last.
+        case aim, shot, stuck
     }
 
     enum Event {
         case word(String), heart, snore, dust, confetti, nom, fwip, boop
+        /// The threads stretch a notch further, let her go, and she hits something. How hard is from 0 to 1.
+        case notch, twang(CGFloat), thud(CGPoint, CGFloat)
         /// A thread again, in the middle of a string of them.
         case zip
     }
@@ -196,6 +200,11 @@ struct PetBrain {
     /// Ends of the threads she's pulling on or walking along.
     private(set) var ropes: [CGPoint] = []
     private var base = CGPoint.zero
+    /// You're shooting her across the screen.
+    private(set) var shot: Slingshot?
+    /// The threads that leaves behind, the last one still on her while she flies.
+    private(set) var strands: [Slingshot.Strand] = []
+    private var notches = 0
     var home: PetHome?
     /// Wrapped flies she has with her, on the way home.
     private(set) var carrying = 0
@@ -249,7 +258,7 @@ struct PetBrain {
 
     static let napAfter = 25.0
 
-    private let bounds: CGRect
+    let bounds: CGRect
     private var landing: CGFloat
     private var lastMouse: CGPoint
     private var mouseSpeed: CGFloat = 0
@@ -276,19 +285,19 @@ struct PetBrain {
     /// From its feet to the middle of its body.
     var lift: CGFloat { 23 * size }
     var body: CGPoint { CGPoint(x: ground.x, y: ground.y + lift + height) }
-    var airborne: Bool { act == .fly || act == .arrive || act == .bungee || dangling }
+    var airborne: Bool { act == .fly || act == .arrive || act == .bungee || act == .aim || act == .shot || dangling }
     /// On a thread or a web, with nothing under her to cast a shadow on.
-    var aloft: Bool { [.build, .lurk, .sling, .tightrope, .furnish, .stash, .nest, .peek, .leave].contains(act) || atHome }
+    var aloft: Bool { [.build, .lurk, .sling, .tightrope, .furnish, .stash, .nest, .peek, .leave, .stuck].contains(act) || atHome }
     /// In her hammock.
     var atHome: Bool {
         guard let home = home, home.canRest, !dangling, height < 1 else {
             return false
         }
-        return hypot(ground.x - home.seat.x, ground.y - home.seat.y) < 16 * size
+        return ![.aim, .shot, .stuck].contains(act) && hypot(ground.x - home.seat.x, ground.y - home.seat.y) < 16 * size
     }
     var dangling: Bool { act == .held || pin != nil }
     /// Asleep or put somewhere, she doesn't come along to another display.
-    var staysPut: Bool { act == .sleep || dangling }
+    var staysPut: Bool { act == .sleep || act == .aim || act == .shot || dangling }
     var onWeb: Bool {
         guard let web = web else {
             return false
@@ -327,6 +336,9 @@ struct PetBrain {
         if new != .hang, new != .sleep {
             pin = nil
             cheer = 0
+        }
+        if ![.aim, .shot, .stuck].contains(new) {
+            shot = nil
         }
         typingOnThread = false
         chewing = 0
@@ -695,6 +707,12 @@ struct PetBrain {
             peek(dt)
         case .leave:
             leave(dt)
+        case .aim:
+            aim(dt, mouse: mouse)
+        case .shot:
+            soar(dt)
+        case .stuck:
+            unstick()
         case .spin:
             web?.spun += CGFloat(dt) * 360 * size
             if let web = web {
@@ -723,6 +741,10 @@ struct PetBrain {
             // Only you can wake her, and it has to be her you click: she sleeps through the rest.
             stirred = max(0, stirred - dt)
         }
+        for i in strands.indices where act != .shot || i < strands.count - 1 {
+            strands[i].age += dt
+        }
+        strands.removeAll { $0.age > Slingshot.Strand.gone }
         if var h = home {
             h.update(dt, occupied: atHome)
             if act != .leave {
@@ -1828,8 +1850,133 @@ struct PetBrain {
         onEvent?(.word(["WHEE!", "WHOA!", "HEY!"].randomElement()!))
     }
 
+    // MARK: The slingshot
+
+    /// You pressed on her and held still: she shoots a thread to either side, for you to pull her back. False if this
+    /// isn't the moment.
+    mutating func load() -> Bool {
+        guard !calm, !leaving, ![.sleep, .arrive, .fly, .peek, .held, .aim, .shot, .stuck, .stash, .furnish].contains(act) else {
+            return false
+        }
+        prey = nil
+        catching = []
+        pouncing = false
+        let from = body
+        enter(.aim)
+        shot = Slingshot(at: from, mouse: lastMouse, in: bounds, size: size)
+        notches = 0
+        onEvent?(.fwip)
+        return true
+    }
+
+    /// What she can bounce off.
+    private func blocks() -> [Slingshot.Block] {
+        ledges().enumerated().map { Slingshot.Block(id: $0.element.id, frame: $0.element.frame, order: $0.offset) }
+    }
+
+    private mutating func aim(_ dt: Double, mouse: CGPoint) {
+        guard var s = shot else {
+            enter(.sit)
+            return
+        }
+        s.pull(to: mouse, dt)
+        shot = s
+        ground = CGPoint(x: s.at.x, y: s.at.y - lift)
+        gaze = CGPoint(x: s.at.x + s.way.dx * 300, y: s.at.y + s.way.dy * 300)
+        let notch = Int(s.strain * 12)
+        if notch != notches {
+            notches = notch
+            onEvent?(.notch)
+        }
+    }
+
+    private mutating func shoot() {
+        guard var s = shot, s.strain > 0.14 else {
+            // Thought better of it.
+            enter(.sit)
+            return
+        }
+        s.blocks = blocks()
+        s.fire()
+        enter(.shot)
+        shot = s
+        strands.append(Slingshot.Strand(from: s.rest, to: s.at))
+        onEvent?(.twang(s.power))
+        onEvent?(.word(s.power > 0.8 ? ["WAAAAH!", "WOOHOOO!", "YEEEET!"].randomElement()! : ["WHEE!", "HUP!", "YIP!"].randomElement()!))
+    }
+
+    private mutating func soar(_ dt: Double) {
+        guard var s = shot else {
+            enter(.sit)
+            return
+        }
+        let hits = s.fly(dt)
+        shot = s
+        ground = CGPoint(x: s.at.x, y: s.at.y - lift)
+        gaze = CGPoint(x: s.at.x + s.velocity.dx, y: s.at.y + s.velocity.dy)
+        for b in bugs where hypot(b.position.x - s.at.x, b.position.y - s.at.y) < 62 * size {
+            eat(b.id)
+        }
+        for h in hits where h.speed > 150 {
+            onEvent?(.thud(h.at, min(1, h.speed / 2600)))
+            // Each time, the thread behind her sticks there, and the next one starts.
+            if !strands.isEmpty {
+                strands[strands.count - 1].to = h.at
+                strands.append(Slingshot.Strand(from: h.at, to: s.at))
+            }
+        }
+        if !strands.isEmpty {
+            strands[strands.count - 1].to = s.at
+        }
+        guard let h = hits.last else {
+            return
+        }
+        let most = 2 + Int(s.power * 5)
+        if h.normal.dy > 0, h.speed < 330 {
+            // Down, and not up again.
+            onEvent?(.dust)
+            if let id = h.block, let seat = ledges().first(where: { $0.id == id }), s.bounces < 5 {
+                enter(.perch)
+                ledge = seat
+                ground = CGPoint(x: min(max(s.at.x, seat.frame.minX + 30), seat.frame.maxX - 30), y: seat.frame.maxY)
+            } else {
+                ground = inside(ground)
+                enter(s.bounces > 3 ? .dizzy : .sit)
+            }
+        } else if h.normal.dy <= 0, s.bounces >= most || s.flying > 5 {
+            enter(.stuck)
+            onEvent?(.word(["SPLAT!", "OOF!", "SPLORP!"].randomElement()!))
+        }
+    }
+
+    /// Holds on for a moment, then comes off and lands somewhere below.
+    private mutating func unstick() {
+        guard let s = shot, let h = s.hit else {
+            enter(.sit)
+            return
+        }
+        // Slides down a little, slower and slower.
+        let slip = h.normal.dy == 0 ? 26 * size * CGFloat(1 - exp(-time * 1.6)) : 0
+        let at = CGPoint(x: h.at.x + h.normal.dx * radiusFlat, y: h.at.y + h.normal.dy * radiusFlat - slip)
+        ground = CGPoint(x: at.x, y: max(bounds.minY, at.y - lift))
+        guard time > 1.15 else {
+            return
+        }
+        onEvent?(.boop)
+        let side: CGFloat = h.normal.dx == 0 ? (s.velocity.dx < 0 ? -1 : 1) : h.normal.dx
+        let lean = (atan2(h.normal.dy, h.normal.dx) - .pi / 2).remainder(dividingBy: 2 * .pi) / (2 * .pi)
+        leap(to: inside(CGPoint(x: ground.x + side * 130, y: ground.y - 190)), height: 40, turns: lean > 0 ? 1 : -1, then: .dizzy, lean: lean)
+    }
+
+    /// How far her middle is from a wall she's flat against.
+    private var radiusFlat: CGFloat { 17 * size }
+
     /// And let go: she stays here.
     mutating func release() {
+        if act == .aim {
+            shoot()
+            return
+        }
         guard act == .held else {
             return
         }
@@ -1864,7 +2011,7 @@ struct PetBrain {
         case .hang:
             // Back to following you around.
             calm ? enter(.sit) : leap(to: beside(lastMouse), then: .sit)
-        case .arrive, .fly, .held:
+        case .arrive, .fly, .held, .aim, .shot, .stuck:
             break
         default:
             prey = nil
@@ -1884,7 +2031,7 @@ struct PetBrain {
 
     /// A click somewhere else on the screen. She minds the big ones nearby.
     mutating func click(at p: CGPoint, level: Int) {
-        guard !leaving, act != .arrive, act != .fly, act != .held else {
+        guard !leaving, ![.arrive, .fly, .held, .aim, .shot, .stuck].contains(act) else {
             return
         }
         let distance = hypot(p.x - body.x, p.y - body.y)
@@ -1920,7 +2067,7 @@ struct PetBrain {
     }
 
     mutating func celebrate() {
-        guard !leaving, act != .arrive, act != .fly, act != .held else {
+        guard !leaving, ![.arrive, .fly, .held, .aim, .shot, .stuck].contains(act) else {
             return
         }
         prey = nil

@@ -72,6 +72,13 @@ final class Pet {
             self?.brain?.grab()
             self?.run(every: 1.0 / 30)
         }
+        h.onHold = { [weak self] in
+            guard self?.brain?.load() == true else {
+                return false
+            }
+            self?.run(every: 1.0 / 60)
+            return true
+        }
         h.onRelease = { [weak self] in self?.brain?.release() }
         h.onTap = { [weak self] in
             self?.brain?.tap()
@@ -119,6 +126,12 @@ final class Pet {
             case .boop: self?.play?(.squeak)
             case .fwip, .zip: self?.play?(.fwip)
             case .nom: self?.play?(.bubble)
+            // You feel the threads stretch, on a trackpad that can do that.
+            case .notch: NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            case .twang:
+                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                self?.play?(.snap)
+            case .thud(_, let force): self?.play?(force > 0.55 ? .bam : .boop)
             default: break
             }
         }
@@ -256,8 +269,10 @@ final class Pet {
         // Animated on twos, like the rest of the comic effects, unless it's going somewhere. A sleeping pet
         // barely moves.
         switch brain.act {
+        case .aim, .shot: run(every: 1.0 / 60)
         case _ where !brain.bugs.isEmpty: run(every: 1.0 / 30)
         case _ where brain.typing: run(every: 1.0 / 30)
+        case _ where !brain.strands.isEmpty: run(every: 1.0 / 30)
         case .sleep: run(every: 1.0 / 8)
         case .walk, .fly, .arrive, .held, .bungee, .sling, .tightrope, .build, .lurk, .furnish, .stash, .peek, .leave: run(every: 1.0 / 30)
         case .hang where hypot(brain.velocity.dx, brain.velocity.dy) > 60: run(every: 1.0 / 30)
@@ -296,8 +311,13 @@ private final class Handle: NSPanel {
     var onGrab: (() -> Void)?
     var onRelease: (() -> Void)?
     var onTap: (() -> Void)?
+    /// Pressed and held still. False if nothing comes of it, and it's still a click or a drag.
+    var onHold: (() -> Bool)?
     private var pressed: CGPoint?
     private var dragging = false
+    private var holding = false
+    private var hold: DispatchWorkItem?
+    private static let holdTime = 0.28
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -326,14 +346,25 @@ private final class Handle: NSPanel {
     private func press() {
         pressed = NSEvent.mouseLocation
         dragging = false
+        holding = false
+        hold?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.pressed != nil, !self.dragging else {
+                return
+            }
+            self.holding = self.onHold?() ?? false
+        }
+        hold = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Handle.holdTime, execute: work)
     }
 
     private func pull() {
         let p = NSEvent.mouseLocation
-        guard !dragging, let from = pressed, hypot(p.x - from.x, p.y - from.y) > 5 else {
+        guard !dragging, !holding, let from = pressed, hypot(p.x - from.x, p.y - from.y) > 5 else {
             return
         }
         dragging = true
+        hold?.cancel()
         onGrab?()
     }
 
@@ -342,7 +373,9 @@ private final class Handle: NSPanel {
             return
         }
         pressed = nil
-        dragging ? onRelease?() : onTap?()
+        hold?.cancel()
+        dragging || holding ? onRelease?() : onTap?()
         dragging = false
+        holding = false
     }
 }
