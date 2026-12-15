@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import sys
 import wave
 
 import numpy as np
@@ -118,10 +119,32 @@ def squeak():
     shape = np.sin(np.pi * np.minimum(1, x / x[-1]))
     return (np.sin(phase) + 0.3 * np.sin(2 * phase)) * shape * np.exp(-x / 0.09)
 
+def bam():
+    x = t(0.2)
+    body = np.sin(sweep(70 + 210 * np.exp(-x / 0.03))) * env(x, 0.001, 0.06)
+    smack = bandpass(noise(len(x), 11), 700, 5200) * env(x, 0.0005, 0.018)
+    return np.tanh(2.2 * body + 1.1 * smack)
+
+def boom():
+    x = t(0.5)
+    body = np.sin(sweep(42 + 190 * np.exp(-x / 0.05))) * env(x, 0.001, 0.16)
+    crack = bandpass(noise(len(x), 12), 500, 6500) * env(x, 0.0005, 0.03)
+    rumble = bandpass(noise(len(x), 13), 60, 420) * env(x, 0.01, 0.14)
+    return np.tanh(2.4 * body + 1.2 * crack + 0.9 * rumble)
+
+def fwip():
+    x = t(0.2)
+    air = noise(len(x), 14)
+    low, high = bandpass(air, 900, 2600), bandpass(air, 2600, 8500)
+    k = x / x[-1]
+    hiss = (low * (1 - k) + high * k) * np.minimum(1, x / 0.02) * np.exp(-x / 0.06)
+    return hiss + 0.35 * np.sin(sweep(700 + 2600 * k)) * env(x, 0.004, 0.035)
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    sounds = [click, tock, clack, typewriter, snap, wood, pop, boop, blip, coin, pew, squeak, quack, chirp]
-    for name, fn in [(fn.__name__, fn) for fn in sounds]:
+    sounds = [click, tock, clack, typewriter, snap, wood, pop, boop, blip, coin, pew, squeak, quack, chirp, bam, boom, fwip]
+    only = sys.argv[1:]
+    for name, fn in [(fn.__name__, fn) for fn in sounds if not only or fn.__name__ in only]:
         save(name, fn())
     print("wrote", sorted(os.listdir(OUT)))
 
