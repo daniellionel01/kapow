@@ -167,11 +167,12 @@ final class Pet {
             return
         }
         drawing.draw(brain, dt)
-        // Sitting is animated on twos, like the rest of the comic effects, and a sleeping pet barely moves.
+        // Animated on twos, like the rest of the comic effects, unless it's going somewhere. A sleeping pet
+        // barely moves.
         switch brain.act {
         case .sleep: run(every: 1.0 / 8)
-        case .sit, .look, .perch: run(every: 1.0 / 15)
-        default: run(every: 1.0 / 30)
+        case .walk, .fly, .arrive: run(every: 1.0 / 30)
+        default: run(every: 1.0 / 15)
         }
     }
 
