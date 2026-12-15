@@ -98,8 +98,18 @@ private struct GeneralPage: View {
                 }
             }
             Card(title: "While you wait") {
-                Row("Desk pet", detail: "A small ink spider that follows the pointer, naps when you stop and likes being petted. It works with the pointer off too.") {
+                Row("Desk pet", detail: "An ink spider that swings after the pointer, hunts flies, types along with you and spins a web to nap in. It likes being stroked.") {
                     SettingSwitch(isOn: model.binding({ Preferences.deskPet }, { Preferences.deskPet = $0 }))
+                }
+                if Preferences.deskPet {
+                    Row("Size") {
+                        MenuPicker(selection: model.binding({ Preferences.petSize }, { Preferences.petSize = $0 }),
+                                   choices: PetSize.allCases.map { ($0.title, $0) })
+                    }
+                    Row("Energy", detail: "How often it comes up with something by itself.") {
+                        MenuPicker(selection: model.binding({ Preferences.petEnergy }, { Preferences.petEnergy = $0 }),
+                                   choices: PetEnergy.allCases.map { ($0.title, $0) })
+                    }
                 }
                 Row("Call it or send it home") {
                     ShortcutField(shortcut: Preferences.petShortcut, model: model) { model.applyShortcut($0, for: .pet) }

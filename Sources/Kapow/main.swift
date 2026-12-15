@@ -155,60 +155,193 @@ if CommandLine.arguments.contains("--bubble-test") {
     exit(0)
 }
 
-// Plays out a scene with the desk pet and renders moments of it: arriving, walking, sitting, being petted,
-// startled, and asleep. Prints its mood as it changes.
+// Renders the desk pet in each of its acts, one picture each: --pet-test file.png
 if CommandLine.arguments.contains("--pet-test") {
     _ = NSApplication.shared
-    let size = CGSize(width: 900, height: 600), bounds = CGRect(origin: .zero, size: size)
-    let shots = [0.5, 2.0, 2.6, 5.0, 7.3, 8.75, 45]
-    let cell = CGSize(width: 260, height: 220)
-    let ctx = CGContext.rgba(width: Int(cell.width) * shots.count * 2, height: Int(cell.height) * 2)!
+    let cell = CGSize(width: 300, height: 250), columns = 6
+    let acts: [(String, Double, (inout PetBrain) -> Void)] = [
+        ("sit", 1, { _ in }), ("wave", 0.8, { $0.wave() }), ("flip", 0.36, { $0.flip() }), ("hunt", 2.2, { $0.hunt() }),
+        ("crouch", 0.5, { $0.playPounce() }), ("pounce", 1.0, { $0.playPounce() }), ("stroked", 1.6, { _ in }), ("scared", 0.9, { $0.click(at: CGPoint(x: $0.body.x - 40, y: $0.body.y), level: 4) }),
+        ("dance", 1.3, { $0.celebrate() }), ("type", 1.5, { _ in }), ("dizzy", 0, { _ in }), ("walk", 0.6, { _ in }),
+        ("swing", 0.62, { _ in }), ("release", 1.22, { _ in }), ("spin", 5.5, { $0.nap() }), ("sleep", 15, { $0.nap() }),
+        ("wake", 15.9, { $0.nap() }), ("perch", 1.6, { $0.climb(onto: PetBrain.Ledge(id: 1, frame: CGRect(x: 500, y: 200, width: 600, height: 220))) }),
+    ]
+    let rows = (acts.count + columns - 1) / columns
+    let ctx = CGContext.rgba(width: Int(cell.width) * columns * 2, height: Int(cell.height) * rows * 2)!
     ctx.scaleBy(x: 2, y: 2)
-    func mouse(_ t: Double) -> CGPoint {
-        switch t {
-        case ..<1.6: return CGPoint(x: 560, y: 330)
-        case ..<3.2: return CGPoint(x: 560 - (t - 1.6) * 290, y: 330 - (t - 1.6) * 60)
-        case ..<6: return CGPoint(x: 96, y: 234)
-        default: return CGPoint(x: 96, y: 234)
+    var slowest = 0.0
+    for (n, (name, when, start)) in acts.enumerated() {
+        var mouse = CGPoint(x: 560, y: 330)
+        let bounds = CGRect(x: 0, y: 0, width: 1400, height: 800)
+        var brain = PetBrain(in: bounds, mouse: mouse)
+        brain.hasIdeas = false
+        brain.ledges = { [PetBrain.Ledge(id: 1, frame: CGRect(x: 500, y: 200, width: 600, height: 220))] }
+        let drawing = PetDrawing()
+        brain.onEvent = { drawing.show($0) }
+        drawing.reset(to: brain)
+        for i in 0..<(30 * 5) {
+            mouse.x = 560 + (i % 2 == 0 ? 2 : 0)
+            brain.update(1.0 / 30, mouse: mouse)
+            drawing.draw(brain, 1.0 / 30)
         }
-    }
-    var brain = PetBrain(in: bounds, mouse: mouse(0))
-    let drawing = PetDrawing()
-    brain.onEvent = { drawing.show($0) }
-    drawing.reset(to: brain)
-    var column = 0, mood: PetBrain.Mood?
-    for i in 0..<(30 * 62) {
-        let t = Double(i) / 30
-        // From six to seven and a half seconds, stroke it; then a big hit next to it; at the end, use the mouse again.
-        var p = mouse(t)
-        if t > 6, t < 7.5 {
-            p = CGPoint(x: brain.position.x + 14 * sin(t * 12), y: brain.position.y)
-        } else if t > 50 {
-            p.x += (t - 50) * 120
+        start(&brain)
+        for i in 0..<Int((name == "dizzy" ? 4 : when) * 30) + 1 {
+            let t = Double(i) / 30
+            var keys = 0
+            switch name {
+            case "stroked": mouse = CGPoint(x: brain.body.x + 18 * sin(t * 13), y: brain.body.y + 6)
+            case "type": keys = i % 4 == 0 ? 1 : 0
+            case "walk": mouse = CGPoint(x: 1120, y: 300)
+            case "swing", "release": mouse = CGPoint(x: 1395, y: 300)
+            case "dizzy": mouse = CGPoint(x: brain.body.x + 100 * cos(t * 9), y: brain.body.y + 100 * sin(t * 9))
+            case "wake": mouse.x += t > 15 ? 12 : 0
+            case "spin", "sleep": break
+            default: mouse.x += i % 2 == 0 ? 2 : -2
+            }
+            brain.update(1.0 / 30, mouse: mouse, keys: keys)
+            let began = CACurrentMediaTime()
+            drawing.draw(brain, 1.0 / 30)
+            slowest = max(slowest, CACurrentMediaTime() - began)
+            if name == "dizzy", brain.act == .dizzy, brain.time > 0.6 {
+                break
+            }
         }
-        if i == Int(8.6 * 30) {
-            brain.click(at: CGPoint(x: brain.position.x - 60, y: brain.position.y - 20), level: 4)
-        }
-        brain.update(1.0 / 30, mouse: p)
-        drawing.draw(brain, mouse: p, 1.0 / 30)
-        if brain.mood != mood {
-            mood = brain.mood
-            print(String(format: "%5.1f s  %@ at %.0f,%.0f", t, "\(brain.mood)", brain.position.x, brain.position.y))
-        }
-        guard column < shots.count, t >= shots[column] else {
-            continue
-        }
+        print("\(name): \(brain.act) at \(Int(brain.body.x)),\(Int(brain.body.y))")
         ctx.saveGState()
-        ctx.translateBy(x: CGFloat(column) * cell.width, y: 0)
+        ctx.translateBy(x: CGFloat(n % columns) * cell.width, y: CGFloat(rows - 1 - n / columns) * cell.height)
         ctx.clip(to: CGRect(origin: .zero, size: cell))
-        ctx.setFillColor(CGColor(gray: column % 2 == 0 ? 0.95 : 0.13, alpha: 1))
+        ctx.setFillColor(CGColor(gray: (n + n / columns) % 2 == 0 ? 0.95 : 0.16, alpha: 1))
         ctx.fill(CGRect(origin: .zero, size: cell))
-        ctx.translateBy(x: cell.width / 2 - brain.position.x, y: cell.height / 2 - brain.position.y)
+        ctx.translateBy(x: cell.width / 2 - brain.body.x, y: cell.height / 2 - 14 - brain.body.y)
         drawing.layer.render(in: ctx)
         ctx.restoreGState()
-        column += 1
     }
+    print(String(format: "slowest frame %.1f ms", slowest * 1000))
     writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--pet-test") ?? "/tmp/pet.png")
+    exit(0)
+}
+
+// Hours of random use in a few seconds: the pet must never get stuck, leave the screen or lose its numbers.
+if CommandLine.arguments.contains("--pet-soak-test") {
+    var seen: [String: Int] = [:], problems = 0
+    for energy in PetEnergy.allCases {
+        for size in PetSize.allCases {
+            for (calm, screen) in [(false, CGSize(width: 1512, height: 949)), (false, CGSize(width: 800, height: 575)), (true, CGSize(width: 1512, height: 949))] {
+                let bounds = CGRect(origin: .zero, size: screen)
+                var mouse = CGPoint(x: screen.width / 2, y: screen.height / 2), goal = mouse, pause = 0.0, typing = 0.0, stroking = 0.0
+                var brain = PetBrain(in: bounds, mouse: mouse, size: size.scale)
+                brain.energy = energy
+                brain.calm = calm
+                var window = CGRect(x: 200, y: 100, width: 500, height: 300)
+                brain.ledges = { window.isEmpty ? [] : [PetBrain.Ledge(id: 1, frame: window)] }
+                var inAct = 0.0, last = brain.act, restless = 0.0
+                for _ in 0..<(30 * 60 * 40) {
+                    let dt = 1.0 / 30
+                    pause -= dt
+                    typing -= dt
+                    stroking -= dt
+                    if pause < 0 {
+                        goal = CGPoint(x: .random(in: 0...screen.width), y: .random(in: 0...screen.height))
+                        pause = Int.random(in: 0..<12) == 0 ? 70 : .random(in: 0.3...9)
+                        typing = Int.random(in: 0..<4) == 0 ? .random(in: 1...12) : 0
+                        stroking = Int.random(in: 0..<6) == 0 ? 2 : 0
+                        if Int.random(in: 0..<8) == 0 {
+                            window = Bool.random() ? .zero : CGRect(x: .random(in: -300...900), y: .random(in: -200...500), width: 500, height: 300)
+                        }
+                    }
+                    mouse.x += (goal.x - mouse.x) * 0.15
+                    mouse.y += (goal.y - mouse.y) * 0.15
+                    if stroking > 0 {
+                        mouse = CGPoint(x: brain.body.x + .random(in: -15...15), y: brain.body.y)
+                    }
+                    if Int.random(in: 0..<900) == 0 {
+                        brain.click(at: mouse, level: .random(in: 1...5))
+                    }
+                    if Int.random(in: 0..<9000) == 0 {
+                        brain.celebrate()
+                    }
+                    brain.update(dt, mouse: mouse, keys: typing > 0 && Int.random(in: 0..<4) == 0 ? 1 : 0)
+                    inAct = brain.act == last ? inAct + dt : 0
+                    if brain.act != last {
+                        seen["\(brain.act)", default: 0] += 1
+                    }
+                    // Changing its mind many times a second.
+                    restless = max(0, restless - dt) + (brain.act == last ? 0 : 0.5)
+                    let flickers = restless > 4
+                    last = brain.act
+                    let p = brain.body, loose = brain.airborne || brain.onWeb
+                    let lost = !p.x.isFinite || !p.y.isFinite || !bounds.insetBy(dx: loose ? -60 : -1, dy: loose ? -70 : -1).contains(p)
+                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type].contains(brain.act)
+                    if lost || stuck || flickers {
+                        problems += 1
+                        if problems < 12 {
+                            print("\(lost ? "lost" : stuck ? "stuck" : "flickers"): \(brain.act) at \(p), \(energy) \(size) calm \(calm) \(screen)")
+                        }
+                        if stuck {
+                            inAct = 0
+                        }
+                    }
+                }
+            }
+        }
+    }
+    print(seen.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+    print("\(problems) problems in 18 simulated hours")
+    exit(problems == 0 ? 0 : 1)
+}
+
+// Plays a scene with the desk pet and writes its frames, fifteen a second: --pet-film folder
+if let folder = argument(after: "--pet-film") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 900, height: 500)
+    let arrow = CGMutablePath()
+    arrow.addLines(between: [(0, 0), (0, -19), (4.5, -15), (7.5, -22), (10.5, -20.5), (7.6, -14), (13.5, -13.5)].map { CGPoint(x: $0.0, y: $0.1) })
+    arrow.closeSubpath()
+    // Where the pointer heads, from when.
+    let stops: [(Double, CGPoint)] = [(0, CGPoint(x: 90, y: 260)), (3, CGPoint(x: 860, y: 260)), (12.2, CGPoint(x: 560, y: 330)), (24, CGPoint(x: 560, y: 180))]
+    var mouse = stops[0].1
+    var brain = PetBrain(in: CGRect(origin: .zero, size: size), mouse: mouse, size: 1.15)
+    brain.hasIdeas = false
+    let drawing = PetDrawing(size: 1.15)
+    brain.onEvent = { drawing.show($0) }
+    drawing.reset(to: brain)
+    var cues: [(Double, (inout PetBrain) -> Void)] = [(6.4, { $0.hunt() }), (13.2, { $0.playPounce() }), (22, { $0.celebrate() }), (26.6, { $0.nap() })]
+    var acts: [PetBrain.Act] = [], file = 0
+    for i in 0..<(37 * 30) {
+        let t = Double(i) / 30
+        let goal = stops.last { $0.0 <= t }!.1
+        mouse.x += (goal.x - mouse.x) * 0.16
+        mouse.y += (goal.y - mouse.y) * 0.16
+        if t > 19.2, t < 21.6 {
+            mouse = CGPoint(x: brain.body.x + 20 * sin(t * 13), y: brain.body.y + 12)
+        }
+        if let cue = cues.first, t >= cue.0, brain.act == .sit {
+            cues.removeFirst()
+            cue.1(&brain)
+        }
+        brain.update(1.0 / 30, mouse: mouse, keys: t > 16 && t < 18.2 && i % 4 == 0 ? 1 : 0)
+        drawing.draw(brain, 1.0 / 30)
+        if acts.last != brain.act {
+            acts.append(brain.act)
+            print(String(format: "%5.1f s  %@", t, "\(brain.act)"))
+        }
+        guard i % 2 == 0 else {
+            continue
+        }
+        let ctx = CGContext.rgba(width: Int(size.width), height: Int(size.height))!
+        ctx.setFillColor(Ink.hex(0xF4F1EA))
+        ctx.fill(CGRect(origin: .zero, size: size))
+        drawing.layer.render(in: ctx)
+        ctx.translateBy(x: mouse.x, y: mouse.y)
+        ctx.addPath(arrow)
+        ctx.setFillColor(ComicBurst.ink)
+        ctx.setStrokeColor(ComicBurst.white)
+        ctx.setLineWidth(1.6)
+        ctx.drawPath(using: .fillStroke)
+        let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(String(format: "%04d.png", file)))
+        file += 1
+    }
     exit(0)
 }
 

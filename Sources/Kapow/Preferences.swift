@@ -153,7 +153,7 @@ enum Preferences {
         case restFade, restFadeSeconds, handInScreenshots, textFont, shapeTool, whiteboardStyle, showShortcuts
         case hideWhileScrolling
         case loupeMagnification, loupeSize
-        case showStick, deskPet
+        case showStick, deskPet, petSize, petEnergy
         case comicEffects, comicStrength, comicWords, universeGlitch, webSwing, swingEffort
     }
 
@@ -227,6 +227,16 @@ enum Preferences {
     static var deskPet: Bool {
         get { bool(.deskPet) }
         set { set(newValue, .deskPet) }
+    }
+
+    static var petSize: PetSize {
+        get { defaults.string(forKey: Key.petSize.rawValue).flatMap(PetSize.init(rawValue:)) ?? .medium }
+        set { set(newValue.rawValue, .petSize) }
+    }
+
+    static var petEnergy: PetEnergy {
+        get { defaults.string(forKey: Key.petEnergy.rawValue).flatMap(PetEnergy.init(rawValue:)) ?? .playful }
+        set { set(newValue.rawValue, .petEnergy) }
     }
 
     static func shortcut(_ kind: ShortcutKind) -> Shortcut {

@@ -1,0 +1,928 @@
+import AppKit
+
+/// Draws the pet, its props and whatever flies off it, in the look of a printed comic: white sticker rim,
+/// ink lines, halftone and colour that's slightly off register.
+///
+/// The spider itself is painted afresh each frame. The web, the thread and the bits that drift away are layers.
+final class PetDrawing {
+    private enum Face {
+        case awake, happy, asleep, focused, scared, dizzy, love, proud, chewing, yawn
+    }
+
+    private struct Foot {
+        var at = CGPoint.zero
+        var from = CGPoint.zero
+        /// 0 to 1 through a step, nil while it's planted.
+        var step: CGFloat?
+    }
+
+    private struct Scrap {
+        var position: CGPoint
+        var drift: CGVector
+        let gravity: CGFloat
+        let spin: CGFloat
+        let life: Double
+        var age = 0.0
+        let layer = CAShapeLayer()
+    }
+
+    let layer = CALayer()
+    private let webShadow = CAShapeLayer(), webLine = CAShapeLayer()
+    private let threadInk = CAShapeLayer(), thread = CAShapeLayer()
+    private let puppet = CALayer()
+    private let scrapLayer = CALayer()
+    private let ctx: CGContext
+    private let canvas: CGFloat
+    private let k: CGFloat
+
+    private var feet = [Foot](repeating: Foot(), count: 8)
+    private var scraps: [Scrap] = []
+    private var clock = 0.0
+    private var nextBlink = 2.0
+    private var origin = CGPoint.zero
+
+    // Eased towards what the pet is doing, so one pose flows into the next.
+    private var facing: CGFloat = 0
+    private var low: CGFloat = 0
+    private var rump: CGFloat = 0
+    private var fan: CGFloat = 0
+    private var laptop: CGFloat = 0
+    private var landed: CGFloat = 0
+    private var wasAirborne = false
+    private var pawBeat = [0.0, 0.0]
+    private var lastTaps = 0
+
+    private static let fur = Ink.hex(0x7B35FF), furDark = Ink.hex(0x3A12A8), furLight = Ink.hex(0xB48CFF)
+    private static let coat = Ink.hex(0x2B1463), coatDots = Ink.hex(0xFF1F8F)
+    private static let sock = Ink.hex(0xFFE11A), blush = Ink.hex(0xFF6FB5)
+
+    init(size: CGFloat = 1.2) {
+        k = size
+        canvas = (250 * size).rounded()
+        ctx = CGContext.rgba(width: Int(canvas * 2), height: Int(canvas * 2))!
+        ctx.scaleBy(x: 2, y: 2)
+        ctx.translateBy(x: canvas / 2, y: canvas / 2)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        puppet.bounds = CGRect(x: 0, y: 0, width: canvas, height: canvas)
+        puppet.contentsScale = 2
+        for (l, color, width) in [(webShadow, ComicBurst.ink, 3.6), (webLine, ComicBurst.white, 1.7),
+                                  (threadInk, ComicBurst.ink, 4), (thread, ComicBurst.white, 2)] as [(CAShapeLayer, CGColor, CGFloat)] {
+            l.strokeColor = color
+            l.fillColor = nil
+            l.lineWidth = width
+            l.lineCap = .round
+            layer.addSublayer(l)
+        }
+        layer.addSublayer(puppet)
+        layer.addSublayer(scrapLayer)
+    }
+
+    func reset(to brain: PetBrain) {
+        origin = brain.body
+        for i in feet.indices {
+            feet[i] = Foot(at: place(rest(i), brain))
+        }
+        scraps.forEach { $0.layer.removeFromSuperlayer() }
+        scraps = []
+        wasAirborne = true
+        lastTaps = brain.taps
+    }
+
+    // MARK: Pose
+
+    /// Where a foot goes when standing, from the point on the ground below the body. The first four are near
+    /// you, the last four on the far side.
+    private func rest(_ i: Int) -> CGPoint {
+        let near = [CGPoint(x: -45, y: -2), CGPoint(x: -25, y: -9), CGPoint(x: 25, y: -9), CGPoint(x: 45, y: -2)]
+        let far = [CGPoint(x: -41, y: 11), CGPoint(x: -27, y: 15), CGPoint(x: 27, y: 15), CGPoint(x: 41, y: 11)]
+        let p = i < 4 ? near[i] : far[i - 4]
+        return CGPoint(x: p.x * k, y: p.y * k)
+    }
+
+    private func place(_ p: CGPoint, _ brain: PetBrain) -> CGPoint {
+        CGPoint(x: brain.ground.x + p.x, y: brain.ground.y + brain.height + p.y)
+    }
+
+    private static func turned(_ p: CGPoint, _ a: CGFloat) -> CGPoint {
+        CGPoint(x: p.x * cos(a) - p.y * sin(a), y: p.x * sin(a) + p.y * cos(a))
+    }
+
+    private static func ease(_ value: inout CGFloat, to target: CGFloat, _ dt: Double, _ rate: Double) {
+        value += (target - value) * CGFloat(1 - exp(-dt * rate))
+    }
+
+    /// Which foot a pose holds somewhere special, from the middle of the body. The rest of them walk.
+    private func gesture(_ i: Int, _ brain: PetBrain) -> CGPoint? {
+        let side: CGFloat = i % 4 < 2 ? -1 : 1, outer = i % 4 == 0 || i % 4 == 3, near = i < 4
+        let t = brain.time
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: x * k, y: y * k)
+        }
+        switch brain.act {
+        case .wave where near && outer && side == (facing < 0 ? -1 : 1):
+            return at(side * (33 + 9 * CGFloat(sin(t * 15))), 37)
+        case .dance where outer:
+            // The peacock spider's dance: legs up, left and right by turns.
+            let beat = CGFloat(sin(t * 7.8 + (side > 0 ? .pi : 0)))
+            return at(side * (near ? 37 : 29), (near ? 28 : 40) + 14 * beat)
+        case .stretch where near || outer:
+            let up = CGFloat(sin(min(1, t / 1.5) * .pi))
+            return at(side * (34 + 12 * up), -20 + 56 * up * (near ? 1 : 0.7))
+        case .type where near && i % 4 == (facing < 0 ? 1 : 2):
+            return at(side * 21, -13 + CGFloat(pawBeat[0] > 0 ? 0 : 7))
+        case .type where !near && i % 4 == (facing < 0 ? 1 : 2):
+            return at(side * 27, -12 + CGFloat(pawBeat[1] > 0 ? 0 : 7))
+        case .munch where near && !outer:
+            return at(side * 6 + facing * 8, -10 + 2.5 * CGFloat(sin(t * 24 + Double(side))))
+        case .perch where near:
+            // Legs over the edge.
+            return at(side * (outer ? 29 : 11), -42 + 4 * CGFloat(sin(clock * 2.6 + Double(i) * 1.3)))
+        case .enjoy where near && !outer && brain.bliss > 0.3:
+            return at(side * 14, -6)
+        case .dizzy where near && outer:
+            return at(side * (36 + 3 * CGFloat(sin(t * 9))), 6 + 6 * CGFloat(cos(t * 9 + Double(side))))
+        default:
+            return nil
+        }
+    }
+
+    private func walkFeet(_ brain: PetBrain, tilt: CGFloat, _ dt: Double) {
+        let v = brain.velocity, speed = hypot(v.dx, v.dy)
+        let body = brain.body
+        let onThread = brain.threadFrom != nil
+        for i in feet.indices {
+            let side: CGFloat = i % 4 < 2 ? -1 : 1
+            if let p = gesture(i, brain) {
+                let want = CGPoint(x: body.x + p.x, y: body.y + p.y)
+                PetDrawing.ease(&feet[i].at.x, to: want.x, dt, 22)
+                PetDrawing.ease(&feet[i].at.y, to: want.y, dt, 22)
+                feet[i].step = nil
+                continue
+            }
+            if brain.airborne || onThread {
+                var p: CGPoint
+                if onThread, i == 5 || i == 6 {
+                    // Holding the thread.
+                    p = CGPoint(x: side * 2.5 * k, y: (i == 5 ? 44 : 35) * k)
+                } else {
+                    // Reaching back for the take-off, out for the landing.
+                    let spread: CGFloat = brain.act == .fly && !onThread ? 0.72 + 0.5 * abs(2 * brain.flown - 1) : 0.74
+                    let r = rest(i)
+                    p = CGPoint(x: r.x * spread, y: r.y - brain.lift * (0.5 + 0.5 * (spread - 0.5)))
+                    let trail = min(1, speed / 900) * 15 * k / max(1, speed)
+                    p.x -= v.dx * trail
+                    p.y -= v.dy * trail
+                    p.x += CGFloat(sin(clock * 9 + Double(i) * 1.9)) * 2
+                    p = PetDrawing.turned(p, tilt)
+                }
+                // The body moves fast up here, so the feet go with it and only then ease.
+                feet[i].at.x += v.dx * CGFloat(dt)
+                feet[i].at.y += v.dy * CGFloat(dt)
+                PetDrawing.ease(&feet[i].at.x, to: body.x + p.x, dt, 26)
+                PetDrawing.ease(&feet[i].at.y, to: body.y + p.y, dt, 26)
+                feet[i].step = nil
+                continue
+            }
+            // Each foot stays where it's planted until the body has moved too far from it, then steps ahead.
+            // Neighbours take turns.
+            var r = rest(i)
+            if brain.act == .sleep {
+                r.x *= 0.82
+            } else if brain.act == .panic {
+                r.x += .random(in: -2...2)
+            }
+            let want = place(r, brain)
+            let pair = (i + i / 4) % 2, reach = 24 * k
+            if let done = feet[i].step {
+                let now = min(1, done + CGFloat(dt / (speed > 300 ? 0.08 : 0.12)))
+                let to = CGPoint(x: want.x + v.dx * 0.05, y: want.y + v.dy * 0.05), from = feet[i].from
+                feet[i].at = CGPoint(x: from.x + (to.x - from.x) * now, y: from.y + (to.y - from.y) * now + 10 * k * sin(.pi * now))
+                feet[i].step = now < 1 ? now : nil
+            } else {
+                let off = hypot(feet[i].at.x - want.x, feet[i].at.y - want.y)
+                let othersBusy = feet.indices.contains { ($0 + $0 / 4) % 2 != pair && feet[$0].step != nil }
+                if off > reach || (off > 9 * k && !othersBusy) || (off > 2 && speed < 5 && !othersBusy) {
+                    feet[i].from = feet[i].at
+                    feet[i].step = 0
+                }
+            }
+            let dx = feet[i].at.x - want.x, dy = feet[i].at.y - want.y, far = hypot(dx, dy)
+            if far > reach {
+                feet[i].at = CGPoint(x: want.x + dx / far * reach, y: want.y + dy / far * reach)
+            }
+        }
+    }
+
+    private func face(_ brain: PetBrain) -> Face {
+        switch brain.act {
+        case .sleep: return .asleep
+        case .enjoy: return brain.bliss > 0.35 ? .love : .happy
+        case .dance: return .proud
+        case .dizzy: return .dizzy
+        case .panic: return .scared
+        case .munch: return .chewing
+        case .crouch, .stalk: return .focused
+        case .stretch: return brain.time < 1.3 ? .yawn : .happy
+        case .wave: return .happy
+        case .arrive: return .awake
+        case .fly: return brain.flight?.then == .panic ? .scared : brain.flight?.then == .enjoy ? .happy : .awake
+        default: return .awake
+        }
+    }
+
+    func draw(_ brain: PetBrain, _ dt: Double) {
+        clock += dt
+        origin = brain.body
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        let v = brain.velocity, speed = hypot(v.dx, v.dy)
+        let look = CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
+        var turn = min(1, max(-1, look.x / 170)) * 0.85
+        if brain.act == .walk || brain.act == .fly, abs(v.dx) > 40 {
+            turn = v.dx > 0 ? 1 : -1
+        } else if brain.act == .dance || brain.act == .stretch {
+            turn = 0
+        } else if brain.act == .type {
+            turn = facing < 0 ? -1 : 1
+        } else if brain.act == .sleep {
+            turn = 0.35
+        }
+        PetDrawing.ease(&facing, to: turn, dt, 10)
+        let crouching = brain.act == .crouch
+        PetDrawing.ease(&low, to: crouching ? 1 : brain.act == .sleep || brain.act == .perch ? 0.8 : brain.act == .stalk ? 0.45 : 0, dt, 12)
+        PetDrawing.ease(&rump, to: crouching ? 1 : brain.act == .dance ? 0.75 : 0, dt, 12)
+        PetDrawing.ease(&fan, to: brain.act == .dance ? 1 : 0, dt, brain.act == .dance ? 7 : 14)
+        PetDrawing.ease(&laptop, to: brain.act == .type ? 1 : 0, dt, 14)
+        if wasAirborne, !brain.airborne {
+            landed = 1
+        }
+        wasAirborne = brain.airborne
+        landed *= CGFloat(exp(-dt * 9))
+        pawBeat = pawBeat.map { $0 - dt }
+        if brain.taps != lastTaps {
+            pawBeat[brain.taps % 2] = 0.09
+            lastTaps = brain.taps
+        }
+
+        // Turned over in a flip, leaning into a walk, swinging from a thread.
+        var tilt: CGFloat = 0
+        if let f = brain.flight {
+            let t = brain.flown
+            let from = f.anchor == nil ? 0.06 : PetBrain.Flight.letGo - 0.12
+            let s = min(1, max(0, (t - from) / (0.96 - from)))
+            tilt = f.turns * 2 * .pi * s * s * (3 - 2 * s)
+            if let a = f.anchor, t < PetBrain.Flight.letGo {
+                tilt += atan2(a.y - brain.body.y, a.x - brain.body.x) - .pi / 2
+            }
+        } else if brain.act == .walk {
+            tilt = -max(-1, min(1, v.dx / 500)) * 0.13
+        } else if brain.act == .dance {
+            tilt = 0.13 * CGFloat(sin(brain.time * 7.8))
+        } else if brain.act == .arrive || brain.act == .sleep {
+            tilt = 0.07 * CGFloat(sin(clock * 1.7))
+        } else if brain.act == .dizzy {
+            tilt = 0.16 * CGFloat(sin(brain.time * 6))
+        }
+        walkFeet(brain, tilt: tilt, dt)
+
+        drawWeb(brain)
+        puppet.position = brain.body
+        paint(brain, tilt: tilt, speed: speed)
+        puppet.contents = ctx.makeImage()
+        driftScraps(dt)
+    }
+
+    private func drawWeb(_ brain: PetBrain) {
+        if let web = brain.web {
+            let path = web.path().path
+            webShadow.path = path
+            webLine.path = path
+            let fade = Float(min(1, max(0, (PetWeb.keepFor - web.empty) / 1.5)))
+            webShadow.opacity = fade * 0.75
+            webLine.opacity = fade
+        } else {
+            webShadow.path = nil
+            webLine.path = nil
+        }
+        guard let from = brain.threadFrom else {
+            thread.path = nil
+            threadInk.path = nil
+            return
+        }
+        let line = CGMutablePath()
+        // A swing's thread shoots up before it holds.
+        let shot: CGFloat = brain.act == .fly ? min(1, brain.flown / 0.1) : 1
+        line.move(to: brain.body)
+        line.addLine(to: CGPoint(x: brain.body.x + (from.x - brain.body.x) * shot, y: brain.body.y + (from.y - brain.body.y) * shot))
+        thread.path = line
+        threadInk.path = line
+    }
+
+    // MARK: Painting
+
+    /// A round shape with tufts of fur at the given angles.
+    private func fluff(_ c: CGPoint, _ rx: CGFloat, _ ry: CGFloat, tufts: [(angle: CGFloat, size: CGFloat)]) -> CGPath {
+        let path = CGMutablePath()
+        let steps = 60
+        for i in 0..<steps {
+            let a = CGFloat(i) / CGFloat(steps) * 2 * .pi
+            var out: CGFloat = 0
+            for t in tufts {
+                var d = abs(a - t.angle)
+                d = min(d, 2 * .pi - d)
+                // Three spikes to a tuft, the middle one longest.
+                for (off, share) in [(0, 1), (0.2, 0.66), (-0.2, 0.66)] as [(CGFloat, CGFloat)] {
+                    out = max(out, t.size * share * max(0, 1 - abs(d - abs(off)) / 0.11))
+                }
+            }
+            let p = CGPoint(x: c.x + cos(a) * (rx + out), y: c.y + sin(a) * (ry + out))
+            i == 0 ? path.move(to: p) : path.addLine(to: p)
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    private func oval(_ c: CGPoint, _ rx: CGFloat, _ ry: CGFloat) -> CGPath {
+        CGPath(ellipseIn: CGRect(x: c.x - rx, y: c.y - ry, width: 2 * rx, height: 2 * ry), transform: nil)
+    }
+
+    private func fill(_ path: CGPath, _ color: CGColor, line: CGFloat = 0) {
+        ctx.addPath(path)
+        ctx.setFillColor(color)
+        ctx.fillPath()
+        if line > 0 {
+            stroke(path, ComicBurst.ink, line)
+        }
+    }
+
+    private func stroke(_ path: CGPath, _ color: CGColor, _ width: CGFloat) {
+        ctx.addPath(path)
+        ctx.setStrokeColor(color)
+        ctx.setLineWidth(width * k)
+        ctx.strokePath()
+    }
+
+    /// Dots inside `shape` that grow along `direction`.
+    private func halftone(_ shape: CGPath, _ color: CGColor, towards direction: CGPoint, pitch: CGFloat = 3.6, from start: CGFloat = 0) {
+        let box = shape.boundingBoxOfPath, step = pitch * k
+        let reach = (abs(direction.x) * box.width + abs(direction.y) * box.height) / 2
+        ctx.saveGState()
+        ctx.addPath(shape)
+        ctx.clip()
+        ctx.setFillColor(color)
+        var row = 0
+        var y = box.minY
+        while y < box.maxY {
+            var x = box.minX + (row % 2 == 0 ? 0 : step / 2)
+            while x < box.maxX {
+                let along = ((x - box.midX) * direction.x + (y - box.midY) * direction.y) / reach
+                let r = min(0.62, max(0, (along - start) * 0.75)) * step
+                if r > 0.3 {
+                    ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+                }
+                x += step
+            }
+            y += step * 0.866
+            row += 1
+        }
+        ctx.restoreGState()
+    }
+
+    private struct Limb {
+        let hip: CGPoint, knee: CGPoint, ankle: CGPoint, foot: CGPoint
+        let near: Bool
+        var upper: CGPath { line(hip, knee) }
+        var lower: CGPath { line(knee, foot) }
+        var whole: CGPath {
+            let p = CGMutablePath()
+            p.move(to: hip)
+            p.addLine(to: knee)
+            p.addLine(to: foot)
+            return p
+        }
+        func line(_ a: CGPoint, _ b: CGPoint) -> CGPath {
+            let p = CGMutablePath()
+            p.move(to: a)
+            p.addLine(to: b)
+            return p
+        }
+    }
+
+    private func limb(_ i: Int, _ brain: PetBrain, tilt: CGFloat, sink: CGPoint) -> Limb {
+        let side: CGFloat = i % 4 < 2 ? -1 : 1, outer = i % 4 == 0 || i % 4 == 3
+        var hip = PetDrawing.turned(CGPoint(x: side * (outer ? 13 : 8) * k, y: (i < 4 ? -5 : 0) * k), tilt)
+        hip.x += sink.x
+        hip.y += sink.y
+        var foot = CGPoint(x: feet[i].at.x - brain.body.x, y: feet[i].at.y - brain.body.y)
+        let upper = 27 * k, lower = 35 * k
+        var dx = foot.x - hip.x, dy = foot.y - hip.y
+        var d = max(1, hypot(dx, dy))
+        if d > upper + lower - 1 {
+            let fit = (upper + lower - 1) / d
+            dx *= fit
+            dy *= fit
+            d *= fit
+            foot = CGPoint(x: hip.x + dx, y: hip.y + dy)
+        }
+        // A foot closer than the leg can fold is treated as just that close.
+        let fold = max(d, lower - upper + 1)
+        let along = (upper * upper - lower * lower + fold * fold) / (2 * fold)
+        let out = sqrt(max(0, upper * upper - along * along))
+        // Of the two ways to bend, the one with the knee up and out.
+        let up = PetDrawing.turned(CGPoint(x: side * 0.5, y: 1), tilt)
+        func knee(_ way: CGFloat) -> CGPoint {
+            CGPoint(x: hip.x + dx / d * along - dy / d * out * way, y: hip.y + dy / d * along + dx / d * out * way)
+        }
+        let a = knee(1), b = knee(-1)
+        let bend = a.x * up.x + a.y * up.y > b.x * up.x + b.y * up.y ? a : b
+        let ankle = CGPoint(x: foot.x + (bend.x - foot.x) * 0.3, y: foot.y + (bend.y - foot.y) * 0.3)
+        return Limb(hip: hip, knee: bend, ankle: ankle, foot: foot, near: i < 4)
+    }
+
+    private func paint(_ brain: PetBrain, tilt: CGFloat, speed: CGFloat) {
+        ctx.clear(CGRect(x: -canvas / 2, y: -canvas / 2, width: canvas, height: canvas))
+        let face = self.face(brain)
+        let act = brain.act, f = facing
+        if !brain.airborne, act != .perch, !brain.onWeb || brain.height > 0 {
+            shadow(brain)
+        } else if act == .fly, brain.flight?.anchor == nil {
+            shadow(brain)
+        }
+        if speed > 420, brain.airborne {
+            speedLines(brain.velocity, speed)
+        }
+
+        // The body goes down into a crouch and bounces on landing, while the feet stay put.
+        let breath = CGFloat(sin(clock * (act == .sleep ? 1.5 : 3)))
+        var sink = CGPoint(x: 0, y: -low * 10 * k - landed * 11 * k + breath * 0.7 * k)
+        if act == .walk {
+            sink.y += abs(CGFloat(sin(clock * 17))) * 2.6 * k
+        } else if act == .dance {
+            sink.y += abs(CGFloat(sin(brain.time * 7.8))) * 5 * k
+        } else if act == .enjoy {
+            sink.x += CGFloat(sin(brain.time * 11)) * 2.2 * k
+        } else if act == .panic {
+            sink.x += .random(in: -1.6...1.6) * k
+        } else if act == .type, pawBeat.contains(where: { $0 > 0 }) {
+            sink.y -= 1.2 * k
+        }
+        let limbs = feet.indices.map { limb($0, brain, tilt: tilt, sink: sink) }
+
+        // Stretched along a leap, squashed on landing.
+        let pull = brain.airborne ? min(0.26, speed / 4200) : 0
+        let squash = landed * 0.24 + (act == .enjoy ? 0.04 * CGFloat(sin(brain.time * 22)) : 0) + 0.015 * breath
+        let way = atan2(brain.velocity.dy, brain.velocity.dx)
+        func pose() {
+            ctx.translateBy(x: sink.x, y: sink.y)
+            if pull > 0.02 {
+                ctx.rotate(by: way)
+                ctx.scaleBy(x: 1 + pull, y: 1 - pull * 0.6)
+                ctx.rotate(by: -way)
+            }
+            ctx.scaleBy(x: 1 + squash, y: 1 - squash)
+            ctx.rotate(by: tilt)
+        }
+
+        let wag = act == .crouch ? CGFloat(sin(brain.time * 26)) * 3.4 : act == .dance ? CGFloat(sin(brain.time * 15.6)) * 2 : 0
+        let back = CGPoint(x: (-19 * f + wag) * k, y: (7 + 5 * (1 - abs(f)) + rump * 11) * k)
+        let head = CGPoint(x: 7 * f * k, y: (-rump * (act == .crouch ? 4 : 0)) * k)
+        let rear: CGFloat = f >= 0 ? .pi : 0
+        let rearUp = f >= 0 ? rear - 0.55 : rear + 0.55
+        let abdomen = fluff(back, 20 * k, 17.5 * k, tufts: [(rearUp, 5 * k), (f >= 0 ? rear + 0.25 : 2 * .pi - 0.25, 4 * k)])
+        let brow = .pi / 2 - f * 0.25
+        let skull = fluff(head, 22.5 * k, 19 * k, tufts: [(brow, 7 * k), (brow + 0.75, 3.5 * k), (brow - 0.75, 3.5 * k),
+                                                            (.pi + 0.35, 3.5 * k), (2 * .pi - 0.35, 3.5 * k)])
+
+        if fan > 0.02 {
+            ctx.saveGState()
+            pose()
+            tail(CGPoint(x: back.x, y: back.y), brain.time)
+            ctx.restoreGState()
+        }
+        // Colour off register, then the white rim, all the way round everything.
+        for (dx, color) in [(-2.6, ComicBurst.cyan), (2.6, ComicBurst.magenta), (0, ComicBurst.white)] as [(CGFloat, CGColor)] {
+            ctx.saveGState()
+            ctx.translateBy(x: dx * k, y: 0)
+            for l in limbs {
+                stroke(l.whole, color, 12.5)
+            }
+            pose()
+            for shape in [abdomen, skull] {
+                fill(shape, color)
+                stroke(shape, color, 7)
+            }
+            ctx.restoreGState()
+        }
+
+        limbs.filter { !$0.near }.forEach(leg)
+        ctx.saveGState()
+        pose()
+        rearEnd(abdomen, back)
+        ctx.restoreGState()
+        limbs.filter(\.near).forEach(leg)
+        if laptop > 0.05 {
+            computer(brain)
+        }
+        ctx.saveGState()
+        pose()
+        headAndFace(skull, head, face, brain)
+        ctx.restoreGState()
+        if act == .dizzy {
+            for i in 0..<3 {
+                let a = CGFloat(brain.time) * 6 + CGFloat(i) * 2.1
+                ctx.saveGState()
+                ctx.translateBy(x: cos(a) * 25 * k, y: (29 + sin(a) * 6) * k)
+                fill(ComicBurst.star(points: 5, outer: 6.5 * k, inner: 2.8 * k, wobble: 0), PetDrawing.sock, line: 1.6)
+                ctx.restoreGState()
+            }
+        }
+        if let bug = brain.bug {
+            fly(bug, CGPoint(x: bug.position.x - brain.body.x, y: bug.position.y - brain.body.y))
+        }
+    }
+
+    /// Where it would land: smaller the higher it is.
+    private func shadow(_ brain: PetBrain) {
+        let near = 1 / (1 + brain.height / 90)
+        let c = CGPoint(x: 0, y: -brain.lift - brain.height - 1)
+        guard c.y > -canvas / 2 else {
+            return
+        }
+        ctx.setFillColor(ComicBurst.ink.copy(alpha: 0.2)!)
+        ctx.fillEllipse(in: CGRect(x: c.x - 38 * k * near, y: c.y - 7 * k * near, width: 76 * k * near, height: 15 * k * near))
+    }
+
+    private func speedLines(_ v: CGVector, _ speed: CGFloat) {
+        let back = CGPoint(x: -v.dx / speed, y: -v.dy / speed), side = CGPoint(x: -back.y, y: back.x)
+        for i in -2...2 {
+            let off = CGFloat(i) * 11 * k + .random(in: -3...3), start = (34 - abs(CGFloat(i)) * 4) * k
+            let long = min(60, speed / 18) * k * .random(in: 0.6...1)
+            let line = CGMutablePath()
+            line.move(to: CGPoint(x: back.x * start + side.x * off, y: back.y * start + side.y * off))
+            line.addLine(to: CGPoint(x: back.x * (start + long) + side.x * off, y: back.y * (start + long) + side.y * off))
+            stroke(line, ComicBurst.white, 4.4)
+            stroke(line, i % 2 == 0 ? ComicBurst.ink : i < 0 ? ComicBurst.cyan : ComicBurst.magenta, 2.2)
+        }
+    }
+
+    private func leg(_ l: Limb) {
+        stroke(l.whole, ComicBurst.ink, 9)
+        let shade = l.near ? PetDrawing.fur : PetDrawing.furDark
+        stroke(l.lower, shade, 4.6)
+        stroke(l.upper, shade, 6)
+        // A yellow sock, and a band below the knee.
+        stroke(l.line(l.ankle, l.foot), PetDrawing.sock, 4.8)
+        let a = CGPoint(x: l.knee.x + (l.foot.x - l.knee.x) * 0.22, y: l.knee.y + (l.foot.y - l.knee.y) * 0.22)
+        let b = CGPoint(x: l.knee.x + (l.foot.x - l.knee.x) * 0.36, y: l.knee.y + (l.foot.y - l.knee.y) * 0.36)
+        ctx.setLineCap(.butt)
+        stroke(l.line(a, b), ComicBurst.magenta, 5)
+        ctx.setLineCap(.round)
+    }
+
+    private func rearEnd(_ shape: CGPath, _ c: CGPoint) {
+        fill(shape, PetDrawing.coat)
+        halftone(shape, PetDrawing.coatDots, towards: CGPoint(x: -facing * 0.5, y: 0.85), from: 0.05)
+        // Its mark: a jagged bolt.
+        ctx.saveGState()
+        ctx.translateBy(x: c.x - facing * 3 * k, y: c.y + 3 * k)
+        ctx.rotate(by: facing * 0.35)
+        let bolt = CGMutablePath()
+        for (i, p) in [(2, 12), (-7, -1), (-1, -1), (-3, -11), (7, 2), (1, 2)].enumerated() {
+            let q = CGPoint(x: CGFloat(p.0) * k, y: CGFloat(p.1) * k)
+            i == 0 ? bolt.move(to: q) : bolt.addLine(to: q)
+        }
+        bolt.closeSubpath()
+        fill(bolt, PetDrawing.sock, line: 1.8)
+        ctx.restoreGState()
+        stroke(shape, ComicBurst.ink, 2.6)
+    }
+
+    /// The fan it opens to show off.
+    private func tail(_ c: CGPoint, _ time: Double) {
+        let count = 7
+        for pass in 0..<2 {
+            for i in 0..<count {
+                let spread = (CGFloat(i) / CGFloat(count - 1) - 0.5) * 2.5 * fan
+                ctx.saveGState()
+                ctx.translateBy(x: c.x, y: c.y)
+                ctx.rotate(by: spread + 0.05 * CGFloat(sin(time * 15.6 + Double(i))))
+                let long = (54 + (i % 2 == 0 ? 6 : 0)) * k * fan, wide = 10.5 * k
+                let petal = CGMutablePath()
+                petal.move(to: .zero)
+                petal.addCurve(to: CGPoint(x: 0, y: long), control1: CGPoint(x: -wide * 0.6, y: long * 0.4), control2: CGPoint(x: -wide * 2, y: long))
+                petal.addCurve(to: .zero, control1: CGPoint(x: wide * 2, y: long), control2: CGPoint(x: wide * 0.6, y: long * 0.4))
+                if pass == 0 {
+                    stroke(petal, ComicBurst.white, 8)
+                } else {
+                    let palette = ComicBurst.palettes[i % ComicBurst.palettes.count]
+                    fill(petal, palette.fill)
+                    halftone(petal, palette.dots, towards: CGPoint(x: 0, y: -1), pitch: 4.2, from: -0.2)
+                    stroke(petal, ComicBurst.ink, 2.4)
+                    fill(oval(CGPoint(x: 0, y: long * 0.79), 5 * k, 5 * k), ComicBurst.white, line: 2)
+                    fill(oval(CGPoint(x: 0, y: long * 0.79), 2.2 * k, 2.2 * k), ComicBurst.ink)
+                }
+                ctx.restoreGState()
+            }
+        }
+    }
+
+    private func computer(_ brain: PetBrain) {
+        let side: CGFloat = facing < 0 ? -1 : 1
+        ctx.saveGState()
+        ctx.translateBy(x: side * 25 * k, y: -brain.lift - 1 * k)
+        ctx.scaleBy(x: side * laptop, y: laptop)
+        let base = CGMutablePath()
+        base.addLines(between: [CGPoint(x: -14 * k, y: -3 * k), CGPoint(x: 15 * k, y: -3 * k), CGPoint(x: 15 * k, y: 1 * k), CGPoint(x: -14 * k, y: 1 * k)])
+        base.closeSubpath()
+        let lid = CGMutablePath()
+        lid.addLines(between: [CGPoint(x: 12 * k, y: 1 * k), CGPoint(x: 16 * k, y: 1 * k), CGPoint(x: 25 * k, y: 27 * k), CGPoint(x: 21 * k, y: 28 * k)])
+        lid.closeSubpath()
+        // The glow of the screen.
+        let glow = CGMutablePath()
+        glow.addLines(between: [CGPoint(x: 13 * k, y: 3 * k), CGPoint(x: 20 * k, y: 26 * k), CGPoint(x: -4 * k, y: 22 * k), CGPoint(x: -8 * k, y: 3 * k)])
+        glow.closeSubpath()
+        halftone(glow, ComicBurst.cyan.copy(alpha: 0.9)!, towards: CGPoint(x: 1, y: 0), pitch: 4, from: -0.5)
+        for shape in [base, lid] {
+            stroke(shape, ComicBurst.white, 6)
+        }
+        fill(base, Ink.hex(0xC9D2E3), line: 2.2)
+        fill(lid, ComicBurst.cyan, line: 2.2)
+        ctx.restoreGState()
+    }
+
+    private func headAndFace(_ shape: CGPath, _ c: CGPoint, _ face: Face, _ brain: PetBrain) {
+        fill(shape, PetDrawing.fur)
+        halftone(shape, PetDrawing.furDark, towards: CGPoint(x: 0.45, y: -0.8), from: 0.12)
+        halftone(shape, PetDrawing.furLight, towards: CGPoint(x: -0.5, y: 0.85), from: 0.42)
+        stroke(shape, ComicBurst.ink, 2.8)
+
+        ctx.saveGState()
+        ctx.translateBy(x: c.x + facing * 5.5 * k, y: c.y)
+        ctx.scaleBy(x: 1.12, y: 1.12)
+        let f = facing
+        // The little paws by its mouth.
+        for side in [-1, 1] as [CGFloat] {
+            let chew = face == .chewing ? CGFloat(sin(clock * 24 + Double(side))) * 2 : CGFloat(sin(clock * 2.3 + Double(side))) * 0.6
+            fill(oval(CGPoint(x: side * 7.5 * k, y: (-16 + chew) * k), 4.2 * k, 5.2 * k), PetDrawing.furLight, line: 2.2)
+        }
+        for side in [-1, 1] as [CGFloat] {
+            fill(oval(CGPoint(x: side * 14 * k - f * k, y: -7 * k), 3.4 * k, 2.2 * k), PetDrawing.blush)
+            // The small pair of eyes, up on the sides.
+            let small = CGPoint(x: side * 13.4 * k - f * 2 * k, y: 10.4 * k)
+            if face == .asleep {
+                stroke(arc(small, 2.6 * k, 1.4 * k), ComicBurst.ink, 1.8)
+            } else {
+                fill(oval(small, 3.1 * k, 3.3 * k), ComicBurst.ink)
+                fill(oval(CGPoint(x: small.x - 0.9 * k, y: small.y + 1.1 * k), 1.1 * k, 1.1 * k), ComicBurst.white)
+            }
+        }
+        eyes(face, brain)
+        mouth(face)
+        ctx.restoreGState()
+    }
+
+    /// An arc that bulges up for a positive `rise`.
+    private func arc(_ c: CGPoint, _ half: CGFloat, _ rise: CGFloat) -> CGPath {
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: c.x - half, y: c.y - rise * 0.5))
+        p.addQuadCurve(to: CGPoint(x: c.x + half, y: c.y - rise * 0.5), control: CGPoint(x: c.x, y: c.y + rise * 1.5))
+        return p
+    }
+
+    private func eyes(_ face: Face, _ brain: PetBrain) {
+        if clock > nextBlink + 0.11 {
+            nextBlink = clock + (Int.random(in: 0..<4) == 0 ? 0.2 : .random(in: 1.8...4.6))
+        }
+        let blink = clock > nextBlink && face == .awake
+        // Typing, it has eyes for its own screen only.
+        let look = brain.act == .type ? CGPoint(x: facing * 60, y: -32) : CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
+        let far = max(1, hypot(look.x, look.y)), reach = min(1, far / 60)
+        for side in [-1, 1] as [CGFloat] {
+            // The eye further round the head is narrower.
+            let narrow = 1 - 0.2 * max(0, side * facing)
+            let c = CGPoint(x: side * 8.1 * k, y: 1.2 * k)
+            let rx = 7.9 * narrow * k, ry = 8.7 * k
+            if blink || face == .asleep || face == .yawn {
+                stroke(arc(c, rx * 0.8, -3.4 * k), ComicBurst.ink, 2.8)
+                continue
+            }
+            if face == .happy || face == .chewing {
+                stroke(arc(CGPoint(x: c.x, y: c.y - k), rx * 0.82, 5.2 * k), ComicBurst.ink, 3)
+                continue
+            }
+            let eye = oval(c, rx, ry)
+            fill(eye, ComicBurst.white)
+            if face == .dizzy {
+                let spiral = CGMutablePath()
+                for i in 0...26 {
+                    let a = CGFloat(i) * 0.55 - CGFloat(brain.time) * 9 * side, r = CGFloat(i) / 26 * rx * 0.86
+                    let p = CGPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r)
+                    i == 0 ? spiral.move(to: p) : spiral.addLine(to: p)
+                }
+                stroke(spiral, ComicBurst.ink, 1.7)
+            } else if face == .love || face == .proud {
+                ctx.saveGState()
+                ctx.translateBy(x: c.x, y: c.y)
+                let beat = 1 + 0.12 * CGFloat(sin(clock * 12))
+                ctx.scaleBy(x: beat, y: beat)
+                face == .love ? fill(PetDrawing.heart(6 * k), ComicBurst.magenta, line: 1.5)
+                    : fill(ComicBurst.star(points: 5, outer: 6.6 * k, inner: 3 * k, wobble: 0), PetDrawing.sock, line: 1.5)
+                ctx.restoreGState()
+            } else {
+                let scared = face == .scared
+                let size: CGFloat = scared ? 2.6 : face == .focused ? 6.1 : 5.7
+                let room = scared ? 2 : 2.4 * k
+                let p = CGPoint(x: c.x + look.x / far * reach * room * narrow, y: c.y + look.y / far * reach * room)
+                let pupil = oval(p, size * narrow * k, size * 1.08 * k)
+                ctx.saveGState()
+                ctx.addPath(eye)
+                ctx.clip()
+                fill(pupil, ComicBurst.ink)
+                if !scared {
+                    // A crescent of colour at the bottom, and the light in its eye.
+                    halftone(pupil, ComicBurst.cyan, towards: CGPoint(x: 0.2, y: -1), pitch: 2.5, from: 0.25)
+                    fill(oval(CGPoint(x: p.x - 2 * k, y: p.y + 2.3 * k), 2.1 * k, 2.3 * k), ComicBurst.white)
+                    fill(oval(CGPoint(x: p.x + 2.1 * k, y: p.y - 1.4 * k), 0.95 * k, 0.95 * k), ComicBurst.white)
+                }
+                ctx.restoreGState()
+            }
+            stroke(eye, ComicBurst.ink, 2.3)
+            if face == .focused {
+                // A frown: the lid comes down towards the nose.
+                let lid = CGMutablePath()
+                lid.move(to: CGPoint(x: c.x - side * rx * 1.15, y: c.y + ry * 0.35))
+                lid.addLine(to: CGPoint(x: c.x + side * rx * 1.15, y: c.y + ry * 0.95))
+                lid.addLine(to: CGPoint(x: c.x + side * rx * 1.15, y: c.y + ry * 1.3))
+                lid.addLine(to: CGPoint(x: c.x - side * rx * 1.15, y: c.y + ry * 1.3))
+                lid.closeSubpath()
+                fill(lid, PetDrawing.fur)
+                let edge = CGMutablePath()
+                edge.move(to: CGPoint(x: c.x - side * rx * 1.15, y: c.y + ry * 0.35))
+                edge.addLine(to: CGPoint(x: c.x + side * rx * 1.15, y: c.y + ry * 0.95))
+                stroke(edge, ComicBurst.ink, 2.8)
+            }
+        }
+    }
+
+    private func mouth(_ face: Face) {
+        let c = CGPoint(x: 0, y: -10.2 * k)
+        switch face {
+        case .scared:
+            fill(oval(c, 2.6 * k, 3.2 * k), ComicBurst.ink)
+        case .yawn:
+            fill(oval(CGPoint(x: 0, y: c.y), 5 * k, 5.6 * k), ComicBurst.ink)
+            fill(oval(CGPoint(x: 0, y: c.y - 3 * k), 3 * k, 2 * k), PetDrawing.blush)
+        case .asleep:
+            stroke(arc(c, 2 * k, -1.4 * k), ComicBurst.ink, 1.9)
+        case .chewing:
+            stroke(arc(c, (2.4 + 1.4 * CGFloat(sin(clock * 22))) * k, -2 * k), ComicBurst.ink, 2.2)
+        case .dizzy:
+            let wave = CGMutablePath()
+            wave.move(to: CGPoint(x: -5 * k, y: c.y))
+            for i in 1...4 {
+                wave.addLine(to: CGPoint(x: (-5 + CGFloat(i) * 2.5) * k, y: c.y + (i % 2 == 0 ? -1.3 : 1.6) * k))
+            }
+            stroke(wave, ComicBurst.ink, 2)
+        default:
+            let wide: CGFloat = face == .awake || face == .focused ? 3.6 : 5.6
+            let smile = CGMutablePath()
+            smile.move(to: CGPoint(x: -wide * k, y: c.y + 1.4 * k))
+            smile.addQuadCurve(to: CGPoint(x: wide * k, y: c.y + 1.4 * k), control: CGPoint(x: 0, y: c.y - wide * 1.2 * k))
+            if wide > 5 {
+                smile.closeSubpath()
+                fill(smile, ComicBurst.ink, line: 1.8)
+                fill(oval(CGPoint(x: 0, y: c.y - 1.5 * k), 2.3 * k, 1.1 * k), PetDrawing.blush)
+            } else {
+                stroke(smile, ComicBurst.ink, 2.1)
+            }
+            // Two tiny fangs.
+            for side in [-1, 1] as [CGFloat] {
+                let fang = CGMutablePath()
+                fang.addLines(between: [CGPoint(x: side * wide * 0.72 * k, y: c.y + 0.8 * k), CGPoint(x: side * wide * 0.3 * k, y: c.y + 0.2 * k),
+                                        CGPoint(x: side * wide * 0.5 * k, y: c.y - 2.8 * k)])
+                fang.closeSubpath()
+                fill(fang, ComicBurst.white)
+            }
+        }
+    }
+
+    private func fly(_ bug: PetBrain.Bug, _ p: CGPoint) {
+        ctx.saveGState()
+        ctx.translateBy(x: p.x, y: p.y)
+        let flap = CGFloat(Int(bug.age * 30) % 2 == 0 ? 0.45 : -0.1)
+        for side in [-1, 1] as [CGFloat] {
+            ctx.saveGState()
+            ctx.rotate(by: side * (-0.75 + flap))
+            let wing = oval(CGPoint(x: 0, y: 9 * k), 4.4 * k, 8 * k)
+            stroke(wing, ComicBurst.white, 5)
+            fill(wing, Ink.hex(0xD5F7FF), line: 1.7)
+            ctx.restoreGState()
+        }
+        let torso = oval(.zero, 6.2 * k, 5.4 * k)
+        stroke(torso, ComicBurst.white, 5)
+        fill(torso, ComicBurst.ink)
+        for side in [-1, 1] as [CGFloat] {
+            fill(oval(CGPoint(x: side * 3 * k, y: 1.5 * k), 2.6 * k, 2.8 * k), ComicBurst.palettes[0].dots, line: 1.2)
+        }
+        ctx.restoreGState()
+    }
+
+    // MARK: What flies off it
+
+    private func emit(_ path: CGPath?, _ color: CGColor, at p: CGPoint, drift: CGVector, gravity: CGFloat = 0, spin: CGFloat = 0,
+                      life: Double, line: CGFloat = 2) {
+        guard let path = path else {
+            return
+        }
+        let scrap = Scrap(position: p, drift: drift, gravity: gravity, spin: spin, life: life)
+        scrap.layer.path = path
+        scrap.layer.fillColor = color
+        scrap.layer.strokeColor = ComicBurst.ink
+        scrap.layer.lineWidth = line
+        scrap.layer.lineJoin = .round
+        scrap.layer.opacity = 0
+        scrapLayer.addSublayer(scrap.layer)
+        scraps.append(scrap)
+        if scraps.count > 40 {
+            scraps.removeFirst().layer.removeFromSuperlayer()
+        }
+    }
+
+    func show(_ event: PetBrain.Event) {
+        let o = origin
+        switch event {
+        case .heart:
+            emit(PetDrawing.heart(.random(in: 7...12) * k), ComicBurst.magenta, at: CGPoint(x: o.x + .random(in: -28...28) * k, y: o.y + 24 * k),
+                 drift: CGVector(dx: .random(in: -16...16), dy: 70), life: 1.1)
+        case .snore:
+            emit(ComicBurst.lettering("Z", size: .random(in: 15...26) * k, maxWidth: 100), ComicBurst.cyan,
+                 at: CGPoint(x: o.x + 22 * k, y: o.y + 14 * k), drift: CGVector(dx: 12, dy: 22), life: 2.4)
+        case .word(let text):
+            let big: CGFloat = text.count == 1 ? 46 : 27
+            let color = ComicBurst.palettes[Int.random(in: 0..<ComicBurst.palettes.count)].fill
+            let path = ComicBurst.lettering(text, size: big * k, maxWidth: 170 * k)
+            // The same letters in ink, down and to the right, make it stand out.
+            emit(path, ComicBurst.ink, at: CGPoint(x: o.x + 3 * k, y: o.y + 49 * k), drift: CGVector(dx: 0, dy: 22), life: 1.1, line: 5)
+            emit(path, text == "!" ? PetDrawing.sock : color, at: CGPoint(x: o.x, y: o.y + 52 * k), drift: CGVector(dx: 0, dy: 22), life: 1.1, line: 2.4)
+        case .dust:
+            for side in [-1, 1] as [CGFloat] {
+                for i in 0..<2 {
+                    let r = CGFloat.random(in: 4...8) * k
+                    emit(oval(.zero, r, r * 0.8), ComicBurst.white, at: CGPoint(x: o.x + side * 22 * k, y: o.y - 21 * k),
+                         drift: CGVector(dx: side * (55 + 45 * CGFloat(i)), dy: 14 + 18 * CGFloat(i)), life: 0.38)
+                }
+            }
+        case .confetti:
+            for _ in 0..<5 {
+                let color = ComicBurst.palettes[Int.random(in: 0..<ComicBurst.palettes.count)].fill
+                emit(ComicBurst.star(points: Bool.random() ? 4 : 5, outer: .random(in: 5...9) * k, inner: 3 * k, wobble: 0), color,
+                     at: CGPoint(x: o.x, y: o.y + 34 * k), drift: CGVector(dx: .random(in: -170...170), dy: .random(in: 130...270)),
+                     gravity: 420, spin: .random(in: -9...9), life: 1.1, line: 1.8)
+            }
+        case .tap:
+            emit(ComicBurst.star(points: 4, outer: 5 * k, inner: 1.6 * k, wobble: 0), ComicBurst.white,
+                 at: CGPoint(x: o.x + (facing < 0 ? -1 : 1) * .random(in: 20...36) * k, y: o.y - 2 * k),
+                 drift: CGVector(dx: .random(in: -30...30), dy: 60), spin: 5, life: 0.4, line: 1.4)
+        case .boop:
+            emit(ComicBurst.lettering("BOING!", size: 25 * k, maxWidth: 150 * k), ComicBurst.palettes[0].fill,
+                 at: CGPoint(x: o.x, y: o.y - 34 * k), drift: CGVector(dx: 0, dy: -14), life: 0.9, line: 2.4)
+        case .fwip:
+            emit(ComicBurst.lettering("FWIP!", size: 25 * k, maxWidth: 150 * k), ComicBurst.white,
+                 at: CGPoint(x: o.x, y: o.y + 50 * k), drift: CGVector(dx: 0, dy: 20), life: 0.7, line: 2.4)
+        }
+    }
+
+    private func driftScraps(_ dt: Double) {
+        for i in scraps.indices {
+            scraps[i].age += dt
+            scraps[i].drift.dy -= scraps[i].gravity * CGFloat(dt)
+            scraps[i].position.x += scraps[i].drift.dx * CGFloat(dt)
+            scraps[i].position.y += scraps[i].drift.dy * CGFloat(dt)
+            let s = scraps[i], t = s.age / s.life
+            s.layer.position = s.position
+            s.layer.opacity = Float(min(1, max(0, (1 - t) * 3)))
+            // Pops in past its size and settles.
+            let grow: CGFloat = s.age < 0.07 ? 0.6 : s.age < 0.14 ? 1.2 : 1
+            s.layer.transform = CATransform3DRotate(CATransform3DMakeScale(grow, grow, 1), s.spin * CGFloat(s.age), 0, 0, 1)
+        }
+        scraps.removeAll { scrap in
+            guard scrap.age >= scrap.life else {
+                return false
+            }
+            scrap.layer.removeFromSuperlayer()
+            return true
+        }
+    }
+
+    static func heart(_ r: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: -r))
+        path.addCurve(to: CGPoint(x: 0, y: r * 0.55), control1: CGPoint(x: -r * 1.9, y: r * 0.15), control2: CGPoint(x: -r * 0.8, y: r * 1.5))
+        path.addCurve(to: CGPoint(x: 0, y: -r), control1: CGPoint(x: r * 0.8, y: r * 1.5), control2: CGPoint(x: r * 1.9, y: r * 0.15))
+        path.closeSubpath()
+        return path
+    }
+}

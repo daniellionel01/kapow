@@ -158,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pet.setOut(Preferences.deskPet)
         NotificationCenter.default.addObserver(forName: Preferences.changed, object: nil, queue: .main) { [weak self] _ in
             self?.pet.setOut(Preferences.deskPet)
+            self?.pet.applySettings()
         }
     }
 
