@@ -421,17 +421,89 @@ if CommandLine.arguments.contains("--pet-moves-test") {
     exit(0)
 }
 
+// The pet's home as it grows, and what she does there: --pet-home-test file.png
+if CommandLine.arguments.contains("--pet-home-test") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 1512, height: 949), cell = CGSize(width: 460, height: 260), scale: CGFloat = 1.4, columns = 4
+    let scenes: [(String, CGFloat, CGFloat?, Int, Double, (inout PetBrain) -> Void)] = [
+        ("starting", 0, 185, 0, 1.6, { $0.visitHome() }), ("first bed", 0.34, 185, 0, 4, { $0.visitHome() }),
+        ("working", 0.6, 185, 0, 2.2, { $0.visitHome() }), ("finishing", 0.97, 185, 0, 4, { $0.visitHome() }),
+        ("at home", 1, 185, 0, 4, { $0.nap() }), ("with food", 1, 185, 5, 2.5, { $0.nap() }),
+        ("no notch", 1, nil, 2, 3, { $0.nap() }), ("empty", 1, 185, 3, 0.1, { _ in }),
+        ("asleep", 1, 185, 2, 90, { $0.nap() }), ("up", 1, 185, 1, -1, { $0.look() }),
+        ("peek", 1, 185, 1, -3, { $0.look() }), ("leaving", 1, 185, 1, 2.2, { $0.sendHome() }),
+    ]
+    let rows = (scenes.count + columns - 1) / columns
+    let ctx = CGContext.rgba(width: Int(cell.width * scale) * columns, height: Int(cell.height * scale) * rows)!
+    var slowest = 0.0
+    for (n, (name, built, notch, larder, after, start)) in scenes.enumerated() {
+        var mouse = CGPoint(x: 1000, y: 500)
+        let home = PetHome(center: 756, top: size.height, notch: notch, size: 1.2, built: built, larder: larder)
+        var brain = PetBrain(in: CGRect(origin: .zero, size: size), mouse: mouse, size: 1.2, home: home)
+        brain.hasIdeas = false
+        let drawing = PetDrawing(size: 1.2)
+        brain.onEvent = { drawing.show($0) }
+        drawing.reset(to: brain)
+        func step(_ still: Bool = false) {
+            mouse.x += still ? 0 : brain.time.truncatingRemainder(dividingBy: 0.07) > 0.035 ? 1 : -1
+            brain.update(1.0 / 30, mouse: mouse)
+            let began = CACurrentMediaTime()
+            drawing.draw(brain, 1.0 / 30)
+            slowest = max(slowest, CACurrentMediaTime() - began)
+        }
+        (0..<120).forEach { _ in step() }
+        start(&brain)
+        if after < 0 {
+            var left = 600
+            while left > 0, brain.act != .peek || brain.time < -after {
+                step()
+                left -= 1
+            }
+        } else {
+            (0..<Int(after * 30)).forEach { _ in step(after > 60) }
+        }
+        print("\(name): \(brain.act), \(Int((brain.home?.built ?? 0) * 100)) %, at \(Int(brain.body.x)),\(Int(brain.body.y))")
+        let dark = (n + n / columns) % 2 == 1
+        ctx.saveGState()
+        ctx.translateBy(x: CGFloat(n % columns) * cell.width * scale, y: CGFloat(rows - 1 - n / columns) * cell.height * scale)
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.clip(to: CGRect(origin: .zero, size: cell))
+        ctx.setFillColor(CGColor(gray: dark ? 0.16 : 0.95, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: cell))
+        ctx.setFillColor(CGColor(gray: dark ? 0.24 : 0.86, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: cell.height - 33, width: cell.width, height: 33))
+        ctx.saveGState()
+        ctx.translateBy(x: cell.width / 2 - 756, y: cell.height - 33 - size.height)
+        drawing.layer.render(in: ctx)
+        ctx.restoreGState()
+        if notch != nil {
+            // The screen has a hole here, so it covers everything.
+            ctx.setFillColor(.black)
+            ctx.addPath(CGPath(roundedRect: CGRect(x: cell.width / 2 - 92.5, y: cell.height - 32, width: 185, height: 60), cornerWidth: 9, cornerHeight: 9, transform: nil))
+            ctx.fillPath()
+        }
+        ctx.restoreGState()
+    }
+    print(String(format: "slowest frame %.1f ms", slowest * 1000))
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--pet-home-test") ?? "/tmp/home.png")
+    exit(0)
+}
+
 // Hours of random use in a few seconds: the pet must never get stuck, leave the screen or lose its numbers.
 if CommandLine.arguments.contains("--pet-soak-test") {
-    var seen: [String: Int] = [:], problems = 0
+    var seen: [String: Int] = [:], trail: [String] = [], problems = 0, neverIn = 0, finished = 0
     for energy in PetEnergy.allCases {
         for size in PetSize.allCases {
             for (calm, screen) in [(false, CGSize(width: 1512, height: 949)), (false, CGSize(width: 800, height: 575)), (true, CGSize(width: 1512, height: 949))] {
                 let bounds = CGRect(origin: .zero, size: screen)
                 var mouse = CGPoint(x: screen.width / 2, y: screen.height / 2), goal = mouse, pause = 0.0, typing = 0.0
-                var brain = PetBrain(in: bounds, mouse: mouse, size: size.scale)
+                // With a notch, without one, and with no home at all.
+                let homeless = (PetEnergy.allCases.firstIndex(of: energy)! + PetSize.allCases.firstIndex(of: size)!) % 3 == 0
+                let home = homeless ? nil : PetHome(center: screen.width / 2, top: screen.height, notch: screen.width > 1000 ? 185 : nil, size: size.scale, built: 0, larder: 0)
+                var brain = PetBrain(in: bounds, mouse: mouse, size: size.scale, home: home)
                 brain.energy = energy
                 brain.calm = calm
+                var away = 0.0, away0 = 0.0
                 var window = CGRect(x: 200, y: 100, width: 500, height: 300)
                 var gaming = 0.0
                 let board = PetBrain.Ledge(id: 2, frame: CGRect(x: screen.width / 2 - 200, y: 60, width: 400, height: 380))
@@ -470,9 +542,25 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     if Int.random(in: 0..<9000) == 0 {
                         brain.celebrate()
                     }
+                    if Int.random(in: 0..<9000) == 0 {
+                        brain.visitHome()
+                    }
+                    // Sent home, and called back before or after she's in.
+                    if away > 0 {
+                        away -= dt
+                        if away <= 0 {
+                            neverIn += brain.gone || away0 < 8 ? 0 : 1
+                            brain.comeBack()
+                        }
+                    } else if Int.random(in: 0..<20000) == 0, !homeless, !calm {
+                        away0 = .random(in: 0.2...12)
+                        away = away0
+                        brain.sendHome()
+                    }
                     brain.update(dt, mouse: mouse, keys: typing > 0 && Int.random(in: 0..<4) == 0 ? 1 : 0)
                     inAct = brain.act == last ? inAct + dt : 0
                     if brain.act != last {
+                        trail = (trail + ["\(brain.act)"]).suffix(14)
                         seen["\(brain.act)", default: 0] += 1
                     }
                     // Changing its mind many times a second.
@@ -481,13 +569,13 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     hungry = brain.bugs.isEmpty || brain.bugs.count < flies || brain.act == .sleep || brain.act == .held ? 0 : hungry + dt
                     flies = brain.bugs.count
                     last = brain.act
-                    let p = brain.body, loose = brain.airborne || brain.onWeb
-                    let lost = !p.x.isFinite || !p.y.isFinite || !bounds.insetBy(dx: loose ? -60 : -1, dy: loose ? -70 : -1).contains(p)
-                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type, .hang, .held].contains(brain.act) || hungry > 90
+                    let p = brain.body, loose = brain.airborne || brain.onWeb || [.peek, .leave].contains(brain.act), room = loose ? 60 + 70 * size.scale : 1
+                    let lost = !p.x.isFinite || !p.y.isFinite || !bounds.insetBy(dx: loose ? -60 : -1, dy: -room).contains(p)
+                    let stuck = inAct > 60 && ![.sit, .perch, .sleep, .type, .hang, .held].contains(brain.act) && !(brain.act == .leave && away > 0) || hungry > 90
                     if lost || stuck || flickers {
                         problems += 1
                         if problems < 12 {
-                            print("\(lost ? "lost" : stuck ? "stuck" : "flickers"): \(brain.act) at \(p), \(energy) \(size) calm \(calm) \(screen)")
+                            print("\(lost ? "lost" : stuck ? "stuck" : "flickers"): \(brain.act) at \(p), \(energy) \(size) calm \(calm) \(screen), after \(trail.joined(separator: " ")), \(brain.flight.map { "\($0)" } ?? "")")
                         }
                         if stuck {
                             inAct = 0
@@ -495,9 +583,11 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                         }
                     }
                 }
+                finished += brain.home?.finished == true ? 1 : 0
             }
         }
     }
+    print("\(finished) homes finished, \(neverIn) times she didn't make it in")
     print(seen.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
     print("\(problems) problems in 18 simulated hours")
     exit(problems == 0 ? 0 : 1)

@@ -44,13 +44,18 @@ final class Pet {
     /// Where she takes clicks herself, so they shouldn't go anywhere else.
     var frame: CGRect? { handle?.ignoresMouseEvents == false ? handle?.frame : nil }
 
-    var isOut: Bool { window != nil }
+    var isOut: Bool { window != nil && !leaving }
+    private var leaving = false
 
     func setOut(_ out: Bool) {
         out ? show() : hide()
     }
 
     private func show() {
+        if leaving {
+            leaving = false
+            brain?.comeBack()
+        }
         guard window == nil, let screen = NSScreen.underMouse else {
             return
         }
@@ -77,7 +82,21 @@ final class Pet {
         run(every: 1.0 / 30)
     }
 
+    /// She goes home first, if she has one.
     private func hide() {
+        guard brain != nil, !leaving else {
+            return
+        }
+        brain?.sendHome()
+        leaving = true
+        run(every: 1.0 / 30)
+        if brain?.gone == true {
+            close()
+        }
+    }
+
+    private func close() {
+        leaving = false
         timer?.invalidate()
         timer = nil
         window?.orderOut(nil)
@@ -93,7 +112,7 @@ final class Pet {
         elsewhereSince = nil
         // Below the menu bar, so it never hides what's in there.
         let room = CGRect(x: 0, y: 0, width: screen.frame.width, height: screen.visibleFrame.maxY - screen.frame.minY)
-        var new = PetBrain(in: room, mouse: local(NSEvent.mouseLocation), size: Preferences.petSize.scale)
+        var new = PetBrain(in: room, mouse: local(NSEvent.mouseLocation), size: Preferences.petSize.scale, home: home(on: screen))
         new.onEvent = { [weak self] event in
             self?.drawing.show(event)
             switch event {
@@ -115,6 +134,24 @@ final class Pet {
         lastTick = ProcessInfo.processInfo.systemUptime
     }
 
+    /// Below the notch, or in the middle where there is none.
+    private func home(on screen: NSScreen) -> PetHome? {
+        guard Preferences.petHome else {
+            return nil
+        }
+        var notch: CGRect?
+        if screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            notch = CGRect(x: left.maxX, y: left.minY, width: right.minX - left.maxX, height: left.height)
+        }
+        return PetHome(center: notch.map { $0.midX - screen.frame.minX } ?? screen.frame.width / 2, top: screen.visibleFrame.maxY - screen.frame.minY,
+                       notch: notch?.width, size: Preferences.petSize.scale, built: CGFloat(Preferences.petHomeBuilt), larder: Preferences.petLarder)
+    }
+
+    func visitHome() {
+        brain?.visitHome()
+        run(every: 1.0 / 30)
+    }
+
     /// Takes up what changed in the settings. A new size means a new spider, which drops in again.
     func applySettings() {
         guard let now = brain else {
@@ -125,6 +162,9 @@ final class Pet {
             return
         }
         brain?.energy = Preferences.petEnergy
+        if Preferences.petHome != (now.home != nil), let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) {
+            brain?.home = home(on: screen)
+        }
         brain?.calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
@@ -200,6 +240,14 @@ final class Pet {
             return
         }
         drawing.draw(brain, dt)
+        if let home = brain.home, home.larder != Preferences.petLarder || abs(Double(home.built) - Preferences.petHomeBuilt) > (brain.act == .furnish ? 0.03 : 0.0001) {
+            Preferences.petHomeBuilt = Double(home.built)
+            Preferences.petLarder = home.larder
+        }
+        if leaving, brain.gone {
+            close()
+            return
+        }
         let off = handsOff()
         if handle?.ignoresMouseEvents != off {
             handle?.ignoresMouseEvents = off
@@ -211,7 +259,7 @@ final class Pet {
         case _ where !brain.bugs.isEmpty: run(every: 1.0 / 30)
         case _ where brain.typing: run(every: 1.0 / 30)
         case .sleep: run(every: 1.0 / 8)
-        case .walk, .fly, .arrive, .held, .bungee, .sling, .tightrope, .build, .lurk: run(every: 1.0 / 30)
+        case .walk, .fly, .arrive, .held, .bungee, .sling, .tightrope, .build, .lurk, .furnish, .stash, .peek, .leave: run(every: 1.0 / 30)
         case .hang where hypot(brain.velocity.dx, brain.velocity.dy) > 60: run(every: 1.0 / 30)
         default: run(every: 1.0 / 15)
         }

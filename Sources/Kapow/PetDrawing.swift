@@ -27,6 +27,8 @@ final class PetDrawing {
     }
 
     let layer = CALayer()
+    private let home: HomeLayer
+    private var lyingIn = false
     private let web: SilkLayer, net: SilkLayer, threads: SilkLayer
     /// How much of each web was spun when it was last drawn. They only change while she's making them.
     private var webDrawn: [CGFloat]?, netDrawn: [CGFloat]?
@@ -65,6 +67,7 @@ final class PetDrawing {
     init(size: CGFloat = 1.2) {
         k = size
         weaving = PetWeaving(size: size)
+        home = HomeLayer(unit: size)
         web = SilkLayer(unit: size)
         net = SilkLayer(unit: size)
         threads = SilkLayer(unit: size)
@@ -76,6 +79,8 @@ final class PetDrawing {
         ctx.setLineJoin(.round)
         puppet.bounds = CGRect(x: 0, y: 0, width: canvas, height: canvas)
         puppet.contentsScale = 2
+        layer.addSublayer(home.layer)
+        layer.addSublayer(home.front)
         [web, net, threads].forEach { layer.addSublayer($0.layer) }
         threads.place()
         web.place()
@@ -154,6 +159,11 @@ final class PetDrawing {
         case .preen where near && !outer:
             // Round and round over her face.
             return at(side * (7 + 5 * CGFloat(sin(t * 9))) + facing * 8, 3 + 9 * CGFloat(cos(t * 9 + (side > 0 ? 1.2 : 0))))
+        case .peek where near && !outer && t > 1:
+            // Holding on to the edge.
+            return at(side * 17, (brain.top - brain.body.y) / k - 2)
+        case .peek where t > 1:
+            return at(side * (outer ? 24 : 12), 34)
         case .sling where outer:
             return at(side * (near ? 31 : 25), near ? 25 : 33)
         case .tightrope where !near && outer:
@@ -247,6 +257,9 @@ final class PetDrawing {
         case .panic: return .scared
         case .munch: return .chewing
         case .crouch, .stalk, .cast, .sling: return .focused
+        case .nest where brain.chewing > 0: return .chewing
+        case .nest: return brain.time < 1.2 ? .happy : .awake
+        case .furnish: return .focused
         case .bungee, .lurk: return brain.chewing > 0 ? .chewing : brain.act == .bungee && (0.5...1).contains(brain.time) ? .happy : .awake
         case .tightrope: return (1.8...2.6).contains(brain.time) ? .scared : .focused
         case .preen: return .happy
@@ -269,13 +282,13 @@ final class PetDrawing {
         let v = brain.velocity, speed = hypot(v.dx, v.dy)
         let look = CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
         var turn = min(1, max(-1, look.x / 170)) * 0.85
-        if [.walk, .fly, .build, .lurk, .tightrope].contains(brain.act), abs(v.dx) > 40 {
+        if [.walk, .fly, .build, .lurk, .tightrope, .furnish].contains(brain.act), abs(v.dx) > 40 {
             turn = v.dx > 0 ? 1 : -1
         } else if brain.act == .dance || brain.act == .stretch {
             turn = 0
         } else if brain.typing {
             turn = brain.weavingSide
-        } else if brain.act == .bungee {
+        } else if brain.act == .bungee || brain.act == .peek && brain.time > 1 {
             // Upside down, her right is your left.
             turn = -turn
         } else if brain.act == .sleep {
@@ -283,7 +296,7 @@ final class PetDrawing {
         }
         PetDrawing.ease(&facing, to: turn, dt, 10)
         let crouching = brain.act == .crouch
-        PetDrawing.ease(&low, to: crouching ? 1 : brain.act == .sleep || brain.act == .perch ? 0.8 : brain.act == .stalk ? 0.45 : 0, dt, 12)
+        PetDrawing.ease(&low, to: crouching ? 1 : brain.act == .nest ? 0.6 : brain.act == .sleep || brain.act == .perch ? 0.8 : brain.act == .stalk ? 0.45 : 0, dt, 12)
         PetDrawing.ease(&rump, to: crouching ? 1 : brain.act == .dance ? 0.75 : 0, dt, 12)
         let showing = brain.act == .dance || brain.cheer > 0
         PetDrawing.ease(&fan, to: showing ? 1 : 0, dt, showing ? 7 : 14)
@@ -324,6 +337,9 @@ final class PetDrawing {
         } else if brain.act == .bungee {
             // Headfirst.
             tilt = .pi * CGFloat(min(1, brain.time / 0.22)) + 0.12 * CGFloat(sin(brain.time * 1.9))
+        } else if brain.act == .peek {
+            // Turns over where you can't see it.
+            tilt = brain.time > 1 ? .pi + 0.1 * CGFloat(sin(brain.time * 2.1)) : 0
         } else if brain.act == .tightrope {
             tilt = brain.wobble * 0.3
         } else if brain.act == .walk {
@@ -337,6 +353,15 @@ final class PetDrawing {
         }
         walkFeet(brain, tilt: tilt, dt)
 
+        home.draw(brain.home, atHome: brain.atHome || brain.act == .peek, carried: (0..<brain.carrying).map { i in
+            // On her back.
+            CGPoint(x: brain.body.x - (facing * 15 - CGFloat(i % 3 - 1) * 10) * k, y: brain.body.y + (25 + CGFloat(i / 3) * 10) * k)
+        }, pointer: brain.pointer, dt)
+        let inside = brain.carrying > 0 || brain.atHome && ![.fly, .furnish].contains(brain.act)
+        if inside != lyingIn {
+            lyingIn = inside
+            inside ? layer.insertSublayer(home.front, above: puppet) : layer.insertSublayer(home.front, above: home.layer)
+        }
         drawSilk(brain, dt)
         puppet.position = brain.body
         paint(brain, tilt: tilt, speed: speed)

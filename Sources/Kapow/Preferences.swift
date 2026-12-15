@@ -161,7 +161,7 @@ enum Preferences {
         case restFade, restFadeSeconds, handInScreenshots, textFont, shapeTool, whiteboardStyle, showShortcuts
         case hideWhileScrolling
         case loupeMagnification, loupeSize
-        case showStick, deskPet, petSize, petEnergy, minesLevel
+        case showStick, deskPet, petSize, petEnergy, petHome, petHomeBuilt, petLarder, minesLevel
         case comicEffects, comicStrength, comicWords, universeGlitch, webSwing, swingEffort
     }
 
@@ -171,6 +171,7 @@ enum Preferences {
         defaults.register(defaults: [
             Key.pointerSize.rawValue: Double(defaultPointerSize),
             Key.showShadow.rawValue: true,
+            Key.petHome.rawValue: true,
             Key.fadeSeconds.rawValue: 3.0,
             Key.penSize.rawValue: 1.0,
             Key.trailDelay.rawValue: 0.6,
@@ -235,6 +236,23 @@ enum Preferences {
     static var deskPet: Bool {
         get { bool(.deskPet) }
         set { set(newValue, .deskPet) }
+    }
+
+    static var petHome: Bool {
+        get { bool(.petHome) }
+        set { set(newValue, .petHome) }
+    }
+
+    /// How far she's got with her home, from 0 to 1, and how many flies are put by there. Not settings, so
+    /// nobody's told when they change.
+    static var petHomeBuilt: Double {
+        get { defaults.double(forKey: Key.petHomeBuilt.rawValue) }
+        set { defaults.set(newValue, forKey: Key.petHomeBuilt.rawValue) }
+    }
+
+    static var petLarder: Int {
+        get { defaults.integer(forKey: Key.petLarder.rawValue) }
+        set { defaults.set(newValue, forKey: Key.petLarder.rawValue) }
     }
 
     static var minesShortcut: Shortcut {
