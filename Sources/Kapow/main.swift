@@ -315,7 +315,7 @@ if CommandLine.arguments.contains("--pet-test") {
             let began = CACurrentMediaTime()
             drawing.draw(brain, 1.0 / 30)
             slowest = max(slowest, CACurrentMediaTime() - began)
-            if name == "cast", let c = brain.catching, c.time > 0.22 {
+            if name == "cast", let c = brain.catching.first, c.time > 0.22 {
                 break
             }
             if name == "dizzy", brain.act == .dizzy, brain.time > 0.6 {
@@ -334,6 +334,54 @@ if CommandLine.arguments.contains("--pet-test") {
     }
     print(String(format: "slowest frame %.1f ms", slowest * 1000))
     writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--pet-test") ?? "/tmp/pet.png")
+    exit(0)
+}
+
+// Each of the pet's longer routines as a row of pictures: --pet-moves-test file.png
+if CommandLine.arguments.contains("--pet-moves-test") {
+    _ = NSApplication.shared
+    let moves: [(String, Double, (inout PetBrain) -> Void)] = PetBrain.Hunt.allCases.map { way in
+        ("\(way)", way == .web ? 0.75 : 0.27, { $0.hunt(by: way, flies: way == .pounce || way == .cast || way == .sling ? 1 : 4) })
+    } + [("tour", 0.4, { $0.tour() }), ("hang out", 0.5, { $0.hangOut() }), ("relax", 0.9, { $0.relax() }), ("tightrope", 0.45, { $0.walkTheLine() })]
+    let size = CGSize(width: 1100, height: 640), scale: CGFloat = 0.3, shots = 10
+    let ctx = CGContext.rgba(width: Int(size.width * scale) * shots, height: Int(size.height * scale) * moves.count)!
+    for (row, (name, every, start)) in moves.enumerated() {
+        let mouse = CGPoint(x: 250, y: 260)
+        var brain = PetBrain(in: CGRect(origin: .zero, size: size), mouse: mouse)
+        brain.hasIdeas = false
+        let drawing = PetDrawing()
+        brain.onEvent = { drawing.show($0) }
+        drawing.reset(to: brain)
+        for i in 0..<150 {
+            brain.update(1.0 / 30, mouse: CGPoint(x: mouse.x + (i % 2 == 0 ? 2 : 0), y: mouse.y))
+            drawing.draw(brain, 1.0 / 30)
+        }
+        start(&brain)
+        var column = 0, acts: [String] = [], farthest: CGFloat = 0, at = brain.body
+        for i in 0..<(30 * 14) {
+            brain.update(1.0 / 30, mouse: CGPoint(x: mouse.x + (i % 2 == 0 ? 2 : 0), y: mouse.y))
+            drawing.draw(brain, 1.0 / 30)
+            farthest = max(farthest, hypot(brain.body.x - at.x, brain.body.y - at.y))
+            at = brain.body
+            if acts.last != "\(brain.act)" {
+                acts.append("\(brain.act)")
+            }
+            guard column < shots, Double(i) / 30 >= Double(column + 1) * every else {
+                continue
+            }
+            ctx.saveGState()
+            ctx.translateBy(x: CGFloat(column) * (size.width * scale).rounded(.down), y: CGFloat(moves.count - 1 - row) * size.height * scale)
+            ctx.clip(to: CGRect(x: 0, y: 0, width: size.width * scale - 2, height: size.height * scale - 2))
+            ctx.setFillColor(CGColor(gray: 0.93, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            ctx.scaleBy(x: scale, y: scale)
+            drawing.layer.render(in: ctx)
+            ctx.restoreGState()
+            column += 1
+        }
+        print("\(name): \(acts.joined(separator: " ")), \(brain.bugs.count) flies left, at most \(Int(farthest)) pt a frame")
+    }
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--pet-moves-test") ?? "/tmp/moves.png")
     exit(0)
 }
 
@@ -372,11 +420,12 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     if brain.act == .sleep, inAct > 90 {
                         brain.tap()
                     }
+                    let feeds = Int.random(in: 0..<9) == 0
                     switch Int.random(in: 0..<6000) {
                     case 0, 1: brain.grab()
                     case 2...40: brain.release()
                     case 41...50: brain.tap()
-                    case 51...62: (0...Int.random(in: 0...9)).forEach { _ in brain.feed(at: CGPoint(x: .random(in: 0...screen.width), y: .random(in: 0...screen.height))) }
+                    case 51...62 where feeds: (0...Int.random(in: 0...9)).forEach { _ in brain.feed(at: CGPoint(x: .random(in: 0...screen.width), y: .random(in: 0...screen.height))) }
                     default: break
                     }
                     if Int.random(in: 0..<900) == 0 {
@@ -426,38 +475,40 @@ if let folder = argument(after: "--pet-film") {
     arrow.addLines(between: [(0, 0), (0, -19), (4.5, -15), (7.5, -22), (10.5, -20.5), (7.6, -14), (13.5, -13.5)].map { CGPoint(x: $0.0, y: $0.1) })
     arrow.closeSubpath()
     // Where the pointer heads, from when.
-    let stops: [(Double, CGPoint)] = [(0, CGPoint(x: 90, y: 260)), (3, CGPoint(x: 860, y: 260)), (12.2, CGPoint(x: 560, y: 330)), (23, CGPoint(x: 660, y: 180))]
+    let stops: [(Double, CGPoint)] = [(0, CGPoint(x: 90, y: 200)), (42.5, CGPoint(x: 660, y: 180))]
     var mouse = stops[0].1
     var brain = PetBrain(in: CGRect(origin: .zero, size: size), mouse: mouse, size: 1.15)
     brain.hasIdeas = false
     let drawing = PetDrawing(size: 1.15)
     brain.onEvent = { drawing.show($0) }
     drawing.reset(to: brain)
-    var cues: [(Double, (inout PetBrain) -> Void)] = [(6.4, { $0.hunt() }), (13.2, { $0.playPounce() }), (27.2, { $0.celebrate() }), (31, { $0.nap() })]
+    var cues: [(Double, (inout PetBrain) -> Void)] = [
+        (7.6, { $0.hunt(by: .web, flies: 5) }), (17, { $0.walkTheLine() }), (21, { $0.hunt(by: .zips, flies: 4) }), (25, { $0.hangOut() }),
+    ]
     var acts: [PetBrain.Act] = [], file = 0
-    for i in 0..<(41 * 30) {
+    for i in 0..<(46 * 30) {
         let t = Double(i) / 30
         let goal = stops.last { $0.0 <= t }!.1
-        mouse.x += (goal.x - mouse.x) * 0.16
+        mouse.x += (goal.x - mouse.x) * 0.16 + (i % 2 == 0 ? 1.5 : -1.5)
         mouse.y += (goal.y - mouse.y) * 0.16
         // Picked up, swung about and left hanging, then clicked to come down.
-        if t > 19.6, t < 23 {
-            let s = t - 19.6
-            mouse = CGPoint(x: 560 - 230 * sin(s * 1.5) * min(1, s), y: 300 + 80 * min(1, s))
+        if t > 39.5, t < 42.5 {
+            let s = t - 39.5
+            mouse = CGPoint(x: 480 - 230 * sin(s * 1.7) * min(1, s), y: 300 + 80 * min(1, s))
             if brain.act != .held {
                 brain.grab()
             }
         } else if brain.act == .held {
             brain.release()
         }
-        if i == Int(26 * 30) {
+        if i == Int(44.2 * 30) {
             brain.tap()
         }
         if let cue = cues.first, t >= cue.0, brain.act == .sit {
             cues.removeFirst()
             cue.1(&brain)
         }
-        brain.update(1.0 / 30, mouse: mouse, keys: t > 16 && t < 18.2 && i % 4 == 0 ? 1 : 0)
+        brain.update(1.0 / 30, mouse: mouse, keys: t > 2.5 && t < 7 && i % 2 == 0 ? 1 : 0)
         drawing.draw(brain, 1.0 / 30)
         if acts.last != brain.act {
             acts.append(brain.act)

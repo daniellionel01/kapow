@@ -26,13 +26,15 @@ Put your own words in the bursts, like SHIPPED! or a teammate's name, in Setting
 
 ### Desk pet
 
-Press **⌃⌥P** for an ink spider who lives on your screen. She follows the pointer: on foot when it's near, swinging from a
-thread when it's far. By herself she hunts flies, pounces on the pointer, does backflips, dances, and sits on top of your
-windows. When you stop for a while she spins a web in a corner and goes to sleep.
+Press **⌃⌥P** for an ink spider who lives on your screen. She follows the pointer: on foot when it's near, on a thread when
+it's far. By herself she swings across the screen, hangs upside down from the top of it, walks a tightrope, builds webs and
+jumps about on them, does backflips, dances, and sits on top of your windows. When you stop for a while she spins a web in a
+corner and goes to sleep.
 
 - **Drag her** anywhere and she stays there, hanging on a thread. Click her and she follows you again.
 - **Wake her** when she's asleep: click her. The first click only gets a grumble.
-- **Feed her** with **⌃⌥F**, which lets a fly go at the pointer. She goes after it, and gets rounder the more she eats.
+- **Feed her** with **⌃⌥F**, which lets a fly go at the pointer. She pounces on it, reels it in, drops on it from above or
+  swings through it. Let a few go and she may build a web to catch them in. She gets rounder the more she eats.
 - **Type**, and she weaves: one thread for each key, until the web is finished and drifts away. She only knows how many keys
   you press, not which ones.
 - **Circle her** with the pointer and she gets dizzy.

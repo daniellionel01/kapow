@@ -17,8 +17,8 @@ enum PetEnergy: String, CaseIterable {
     var rest: ClosedRange<Double> {
         switch self {
         case .calm: return 40...80
-        case .playful: return 9...20
-        case .wild: return 2.5...6
+        case .playful: return 5...12
+        case .wild: return 1.5...4
         }
     }
 
@@ -52,77 +52,6 @@ enum PetSize: String, CaseIterable {
     }
 }
 
-/// The web it spins in a corner to sleep in, strand by strand.
-struct PetWeb {
-    struct Strand {
-        let from: CGPoint, to: CGPoint, bend: CGPoint
-        let length: CGFloat
-    }
-
-    let corner: CGPoint
-    let hub: CGPoint
-    let strands: [Strand]
-    let length: CGFloat
-    /// How much of it is spun, in points of thread.
-    var spun: CGFloat = 0
-    /// Seconds since the pet left it.
-    var empty = 0.0
-    static let keepFor = 40.0
-
-    /// `side` is -1 for the left corner, 1 for the right one.
-    init(corner: CGPoint, side: CGFloat, reach: CGFloat) {
-        self.corner = corner
-        let spokes = 5
-        let lengths: [CGFloat] = [1.08, 0.94, 0.88, 0.96, 1.12]
-        func point(_ spoke: Int, _ share: CGFloat) -> CGPoint {
-            let a = CGFloat(spoke) / CGFloat(spokes - 1) * .pi / 2
-            let r = reach * lengths[spoke] * share
-            return CGPoint(x: corner.x - side * cos(a) * r, y: corner.y - sin(a) * r)
-        }
-        hub = point(2, 0.62)
-        var all: [Strand] = []
-        func add(_ a: CGPoint, _ b: CGPoint, sag: CGFloat) {
-            let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-            let bend = CGPoint(x: mid.x + (corner.x - mid.x) * sag, y: mid.y + (corner.y - mid.y) * sag)
-            all.append(Strand(from: a, to: b, bend: bend, length: hypot(b.x - a.x, b.y - a.y)))
-        }
-        // Spokes out and back, then rings from the outside in, each starting where the last one ended.
-        for i in 0..<spokes {
-            i % 2 == 0 ? add(corner, point(i, 1), sag: 0) : add(point(i, 1), corner, sag: 0)
-        }
-        for (ring, share) in ([0.97, 0.8, 0.63, 0.46, 0.29] as [CGFloat]).enumerated() {
-            for i in 0..<spokes - 1 {
-                let a = ring % 2 == 0 ? spokes - 1 - i : i, b = ring % 2 == 0 ? a - 1 : a + 1
-                add(point(a, share), point(b, share), sag: 0.2)
-            }
-        }
-        strands = all
-        length = all.reduce(0) { $0 + $1.length }
-    }
-
-    var done: Bool { spun >= length }
-
-    /// What's spun so far, and where the thread is being laid.
-    func path() -> (path: CGPath, tip: CGPoint) {
-        let path = CGMutablePath()
-        var left = spun, tip = corner
-        for s in strands {
-            guard left > 0 else {
-                break
-            }
-            let t = min(1, left / s.length)
-            // The first part of a curve is a curve itself.
-            let bend = CGPoint(x: s.from.x + (s.bend.x - s.from.x) * t, y: s.from.y + (s.bend.y - s.from.y) * t)
-            let far = CGPoint(x: s.bend.x + (s.to.x - s.bend.x) * t, y: s.bend.y + (s.to.y - s.bend.y) * t)
-            tip = CGPoint(x: bend.x + (far.x - bend.x) * t, y: bend.y + (far.y - bend.y) * t)
-            path.move(to: s.from)
-            path.addQuadCurve(to: tip, control: bend)
-            left -= s.length
-        }
-        return (path, tip)
-    }
-}
-
 /// Decides what the desk pet does and where it is. Knows nothing about drawing, so it can be run without a screen.
 struct PetBrain {
     enum Act: Equatable {
@@ -147,11 +76,23 @@ struct PetBrain {
         case hang
         case panic, dizzy
         case perch
+        /// Cleaning her face.
+        case preen
+        /// Upside down on a thread, bouncing.
+        case bungee
+        /// Pulled back on two threads, about to let go.
+        case sling
+        /// Walking along a thread she shot across.
+        case tightrope
+        /// Making a round web in mid-air, then running about on it.
+        case build, lurk
         case spin, sleep
     }
 
     enum Event {
         case word(String), heart, snore, dust, confetti, nom, fwip, boop
+        /// A thread again, in the middle of a string of them.
+        case zip
     }
 
     struct Flight {
@@ -163,8 +104,43 @@ struct PetBrain {
         /// Set for a swing: what the thread is stuck to.
         var anchor: CGPoint?
         var then: Act
-        var catches = false
+        /// The fly she takes along on the way, and how far into it.
+        var catches: Int?
+        var catchAt: CGFloat = 0.5
+        /// What a swing passes through.
+        var via: CGPoint?
+        /// Straight along the thread, as it pulls her in.
+        var zips = false
+        /// One of several in a row, so she doesn't slow down at the end.
+        var chained = false
+        /// How far she's turned over at the start, in whole turns.
+        var lean: CGFloat = 0
         static let letGo: CGFloat = 0.78
+    }
+
+    /// One part of a longer routine. Where exactly it goes is only worked out when it starts, as flies move.
+    private enum Step {
+        case leap(CGPoint, turns: CGFloat)
+        case swing(CGPoint)
+        case zip(CGPoint)
+        case zipAt(Int)
+        case swingBy(Int)
+        /// Down to somewhere near, head over heels.
+        case land
+        /// Headfirst from up here, for a fly or just for fun.
+        case drop(Int?)
+    }
+
+    /// The ways she has of getting a fly.
+    enum Hunt: CaseIterable {
+        case pounce, cast, volley, zips, trapeze, bungee, sling, web
+    }
+
+    struct Cast {
+        let id: Int
+        var from: CGPoint
+        /// Below zero, it's still to be thrown.
+        var time: Double
     }
 
     struct Bug {
@@ -174,6 +150,8 @@ struct PetBrain {
         var home: CGPoint
         /// One she thought up herself, which comes to her.
         var lured = false
+        /// Caught in her web.
+        var stuck = false
         var age = 0.0
         let seed = Double.random(in: 0...10)
     }
@@ -196,9 +174,23 @@ struct PetBrain {
     private var bug: Bug? { bugs.first { $0.id == prey } }
     private var bugCount = 0
     static let mostBugs = 8
-    /// A thread on its way to a fly, or back with it.
-    private(set) var catching: (id: Int, from: CGPoint, time: Double)?
+    /// Threads on their way to flies, or back with them.
+    private(set) var catching: [Cast] = []
     private var untilCast = 1.0
+    private var plan: [Step] = []
+    private var planEnd = Act.sit
+    /// What she's about to do from a crouch, if it isn't pouncing.
+    private var plotting: Hunt?
+    private var lastHunts: [Hunt] = []
+    /// The round web she catches flies with.
+    private(set) var net: PetWeb?
+    /// Jumps left to do on it, and how long she's been sitting in the middle.
+    private var bounces = 0
+    private var rested = 0.0
+    /// Ends of the threads she's pulling on or walking along.
+    private(set) var ropes: [CGPoint] = []
+    private var base = CGPoint.zero
+    private var drop = (top: CGPoint.zero, from: CGFloat(0), low: CGFloat(0), catches: Int?.none)
     /// How many flies are in her belly. It goes down with time.
     private(set) var full = 0.0
     private var burped = false
@@ -254,7 +246,7 @@ struct PetBrain {
     private var farFor = 0.0
     private var coveredFor = 0.0
     private var untilIdea = 4.0
-    private var lastIdea = -1
+    private var lastIdeas: [Int] = []
     private var circled: CGFloat = 0
     private var ledgeCheck = 0.0
     /// Where a walk goes. Without one, it follows the pointer.
@@ -264,7 +256,9 @@ struct PetBrain {
     /// From its feet to the middle of its body.
     var lift: CGFloat { 23 * size }
     var body: CGPoint { CGPoint(x: ground.x, y: ground.y + lift + height) }
-    var airborne: Bool { act == .fly || act == .arrive || dangling }
+    var airborne: Bool { act == .fly || act == .arrive || act == .bungee || dangling }
+    /// On a thread or a web, with nothing under her to cast a shadow on.
+    var aloft: Bool { [.build, .lurk, .sling, .tightrope].contains(act) }
     var dangling: Bool { act == .held || pin != nil }
     /// Asleep or put somewhere, she doesn't come along to another display.
     var staysPut: Bool { act == .sleep || dangling }
@@ -305,7 +299,13 @@ struct PetBrain {
         typingOnThread = false
         chewing = 0
         if new != .cast {
-            catching = nil
+            catching = []
+        }
+        ropes = []
+        plotting = nil
+        rested = 0
+        if new != .fly {
+            plan = []
         }
         if new != .enjoy, new != .fly {
             loved = false
@@ -314,7 +314,7 @@ struct PetBrain {
             flight = nil
             height = 0
         }
-        if ![.perch, .wave, .look, .type, .dance, .enjoy, .stretch].contains(new) {
+        if ![.perch, .wave, .look, .type, .dance, .enjoy, .stretch, .preen].contains(new) {
             ledge = nil
         }
         if new == .sit {
@@ -337,17 +337,18 @@ struct PetBrain {
         return inside(CGPoint(x: p.x + side * 135, y: p.y - 70))
     }
 
-    private mutating func leap(to p: CGPoint, height: CGFloat? = nil, turns: CGFloat = 0, then: Act, catches: Bool = false) {
+    private mutating func leap(to p: CGPoint, height: CGFloat? = nil, turns: CGFloat = 0, then: Act, catches: Int? = nil, lean: CGFloat = 0) {
         let d = hypot(p.x - ground.x, p.y - ground.y)
         // Not so high that it leaves the screen.
         let room = bounds.maxY - lift - 30 * size - max(ground.y, p.y)
+        let up = min(height ?? 46 + d * 0.24, max(16, room))
         enter(.fly)
-        flight = Flight(from: ground, to: p, height: min(height ?? 46 + d * 0.24, max(16, room)), duration: 0.42 + Double(d) / 1500,
-                        turns: turns, then: then, catches: catches)
+        flight = Flight(from: ground, to: p, height: up, duration: 0.42 + Double(d) / 1500 + Double(max(0, up - 130)) / 900,
+                        turns: turns, then: then, catches: catches, lean: lean)
         onEvent?(.dust)
     }
 
-    /// Gets there in style: a swing for a long way, a leap for a short one. Or on foot.
+    /// Gets there in style: on a thread for a long way, a leap for a short one. Or on foot.
     private mutating func travel(to p: CGPoint, then: Act) {
         let d = hypot(p.x - ground.x, p.y - ground.y)
         guard !calm else {
@@ -356,15 +357,130 @@ struct PetBrain {
             return
         }
         let room = bounds.maxY - max(ground.y, p.y)
-        guard d > 360, abs(p.x - ground.x) > d * 0.55, room > 190 else {
+        guard d > 360 else {
             leap(to: p, turns: d > 260 && Bool.random() ? (p.x > ground.x ? -1 : 1) : 0, then: then)
             return
         }
-        enter(.fly)
-        let anchor = CGPoint(x: ground.x + (p.x - ground.x) * 0.5, y: bounds.maxY)
-        flight = Flight(from: ground, to: p, height: 70, duration: min(1.7, 0.75 + Double(d) / 1500),
-                        turns: p.x > ground.x ? -1 : 1, anchor: anchor, then: then)
+        let across = abs(p.x - ground.x) > d * 0.55 && room > 190
+        switch Int.random(in: 0..<5) {
+        case 0, 1:
+            // Pulls herself up halfway, and somersaults the rest.
+            let t = CGFloat.random(in: 0.5...0.65), up = min(150, bounds.maxY - 100 - max(ground.y, p.y))
+            perform([.zip(inside(CGPoint(x: ground.x + (p.x - ground.x) * t, y: ground.y + (p.y - ground.y) * t + max(0, up)))),
+                     .leap(p, turns: p.x > ground.x ? -1 : 1)], then: then)
+        case 2 where across && d > 700:
+            perform([.swing(CGPoint(x: (ground.x + p.x) / 2, y: max(ground.y, p.y) + min(60, room - 150))), .swing(p)], then: then)
+        default:
+            across ? perform([.swing(p)], then: then) : leap(to: p, turns: p.x > ground.x ? -1 : 1, then: then)
+        }
+    }
+
+    // MARK: Routines
+
+    private mutating func perform(_ steps: [Step], then end: Act) {
+        plan = steps
+        planEnd = end
         onEvent?(.fwip)
+        carryOn()
+    }
+
+    /// Starts the next part, skipping what can't be done any more.
+    private mutating func carryOn() {
+        while !plan.isEmpty {
+            let step = plan.removeFirst()
+            if take(step) {
+                return
+            }
+        }
+        let perch = ledge
+        enter(planEnd)
+        if act == .perch {
+            ledge = perch
+        }
+    }
+
+    private mutating func take(_ step: Step) -> Bool {
+        let last = plan.isEmpty, perch = ledge, from = ground
+        func flight(to p: CGPoint, _ duration: Double) -> Flight {
+            Flight(from: from, to: p, height: 0, duration: duration, then: planEnd, chained: !last)
+        }
+        var next: Flight
+        switch step {
+        case .leap(let p, let turns):
+            let d = hypot(p.x - from.x, p.y - from.y)
+            let room = bounds.maxY - lift - 30 * size - max(from.y, p.y)
+            next = flight(to: p, 0.42 + Double(d) / 1300)
+            next = Flight(from: from, to: p, height: min(50 + d * 0.2, max(16, room)), duration: next.duration, turns: turns, then: planEnd, chained: !last)
+        case .land:
+            let way: CGFloat = velocity.dx < 0 ? -1 : 1
+            let p = inside(CGPoint(x: from.x + way * .random(in: 60...150), y: from.y - .random(in: 90...170)))
+            let room = bounds.maxY - lift - 30 * size - max(from.y, p.y)
+            next = Flight(from: from, to: p, height: min(70 * size, max(16, room)), duration: 0.62, turns: -way * (Int.random(in: 0..<4) == 0 ? 2 : 1), then: planEnd, chained: !last)
+        case .zip(let p):
+            guard hypot(p.x - from.x, p.y - from.y) > 60 else {
+                return false
+            }
+            next = flight(to: p, 0.3 + Double(hypot(p.x - from.x, p.y - from.y)) / 1900)
+            next.zips = true
+            next.anchor = CGPoint(x: p.x, y: p.y + lift)
+        case .zipAt(let id):
+            guard let b = bugs.first(where: { $0.id == id }) else {
+                return false
+            }
+            let p = CGPoint(x: b.position.x, y: b.position.y - lift)
+            next = flight(to: p, 0.26 + Double(hypot(p.x - from.x, p.y - from.y)) / 1900)
+            next.zips = true
+            next.anchor = b.position
+            next.catches = id
+            next.catchAt = 0.96
+        case .swing(let p):
+            let d = hypot(p.x - from.x, p.y - from.y)
+            guard abs(p.x - from.x) > 140, bounds.maxY - max(from.y, p.y) > 150 else {
+                guard d > 30 else {
+                    return false
+                }
+                plan.insert(.leap(p, turns: 0), at: 0)
+                return take(plan.removeFirst())
+            }
+            next = Flight(from: from, to: p, height: 70, duration: min(1.7, (last ? 0.75 : 0.55) + Double(d) / 1500), turns: last ? (p.x > from.x ? -1 : 1) : 0,
+                          anchor: CGPoint(x: from.x + (p.x - from.x) * 0.5, y: bounds.maxY), then: planEnd, chained: !last)
+        case .swingBy(let id):
+            guard let b = bugs.first(where: { $0.id == id }) else {
+                return false
+            }
+            // Down through the fly and up on the other side.
+            let way: CGFloat = b.position.x < from.x ? -1 : 1
+            let reach = max(150, min(290, abs(b.position.x - from.x)))
+            let p = inside(CGPoint(x: b.position.x + way * reach, y: max(from.y - 30, b.position.y + 60)))
+            // Too close to the edge to swing out on the other side.
+            guard abs(p.x - b.position.x) > 100 else {
+                return take(.zipAt(id))
+            }
+            next = flight(to: p, 0.75 + Double(hypot(p.x - from.x, p.y - from.y)) / 1500)
+            next.via = CGPoint(x: b.position.x, y: b.position.y - lift)
+            next.anchor = CGPoint(x: b.position.x, y: bounds.maxY)
+            next.catches = id
+        case .drop(let id):
+            let caught = bugs.first { $0.id == id }
+            let top = CGPoint(x: caught?.position.x ?? body.x, y: bounds.maxY)
+            let high = body.y
+            enter(.bungee)
+            let low = max(bounds.minY + 50, caught?.position.y ?? max(bounds.minY + 90, high - .random(in: 260...420)))
+            drop = (top, high, min(low, high - 40), id)
+            threadFrom = top
+            onEvent?(.zip)
+            return true
+        }
+        let rest = plan, end = planEnd
+        enter(.fly)
+        plan = rest
+        planEnd = end
+        ledge = perch
+        self.flight = next
+        if next.anchor != nil {
+            onEvent?(.zip)
+        }
+        return true
     }
 
     private mutating func flyOn() {
@@ -373,6 +489,22 @@ struct PetBrain {
         }
         let t = flown
         let rest = CGPoint(x: f.to.x - f.from.x, y: f.to.y - f.from.y)
+        if f.zips, let anchor = f.anchor {
+            // The thread has to get there before it can pull.
+            let s = pow(max(0, (t - 0.16) / 0.84), 1.8)
+            ground = CGPoint(x: f.from.x + rest.x * s, y: f.from.y + rest.y * s)
+            threadFrom = anchor
+            return
+        }
+        if let via = f.via {
+            // A bow through that point, fastest at the bottom.
+            let s = 0.45 * t + 0.55 * (1 - cos(.pi * t)) / 2
+            let c = CGPoint(x: 2 * via.x - (f.from.x + f.to.x) / 2, y: 2 * via.y - (f.from.y + f.to.y) / 2)
+            let a = (1 - s) * (1 - s), m = 2 * s * (1 - s), z = s * s
+            ground = CGPoint(x: min(max(a * f.from.x + m * c.x + z * f.to.x, bounds.minX + 20), bounds.maxX - 20), y: a * f.from.y + m * c.y + z * f.to.y)
+            threadFrom = t < 0.9 ? f.anchor : nil
+            return
+        }
         guard let anchor = f.anchor else {
             ground = CGPoint(x: f.from.x + rest.x * t, y: f.from.y + rest.y * t)
             height = 4 * f.height * t * (1 - t)
@@ -382,7 +514,7 @@ struct PetBrain {
         let hang = CGPoint(x: anchor.x, y: anchor.y - lift)
         let dx = f.from.x - hang.x, dy = f.from.y - hang.y
         let length = hypot(dx, dy), start = atan2(dx, -dy), end = -start
-        let eased = (1 - cos(.pi * t)) / 2
+        let eased = (1 - cos(.pi * t)) / 2 * (f.chained ? 0.6 : 1) + (f.chained ? 0.4 * t : 0)
         let a = start + (end - start) * eased
         let finish = CGPoint(x: hang.x + length * sin(end), y: hang.y - length * cos(end))
         let pull = t * t * (3 - 2 * t)
@@ -398,6 +530,10 @@ struct PetBrain {
             return
         }
         ground = f.to
+        if !plan.isEmpty {
+            carryOn()
+            return
+        }
         onEvent?(.dust)
         if pouncing {
             pouncing = false
@@ -409,6 +545,8 @@ struct PetBrain {
         enter(f.then)
         if f.then == .perch {
             ledge = perch
+        } else if f.then == .lurk {
+            net?.jolt = (0, 1)
         }
     }
 
@@ -439,8 +577,8 @@ struct PetBrain {
             walk(dt, mouse: mouse, away: away)
         case .fly:
             flyOn()
-            if let f = flight, f.catches, flown > 0.5, let b = bug {
-                eat(b.id)
+            if let f = flight, let id = f.catches, flown >= f.catchAt, bugs.contains(where: { $0.id == id }) {
+                eat(id)
             }
             if flown >= 1 {
                 land()
@@ -449,7 +587,11 @@ struct PetBrain {
             if let bug = bug {
                 gaze = bug.position
             }
-            if time > 0.75 {
+            if let hunt = plotting {
+                if time > 0.34 {
+                    start(hunt)
+                }
+            } else if time > 0.75 {
                 pounce(mouse)
             }
         case .look:
@@ -476,7 +618,7 @@ struct PetBrain {
         case .stalk:
             stalk(dt)
         case .munch:
-            finish(after: bugs.isEmpty ? 1.5 : 0.9)
+            finish(after: bugs.isEmpty ? 1.5 : 0.5)
         case .cast:
             if reel(dt) {
                 enter(.munch)
@@ -497,6 +639,18 @@ struct PetBrain {
             finish(after: 2.6)
         case .perch:
             perch(dt, away: away)
+        case .preen:
+            finish(after: 2.4)
+        case .bungee:
+            bounce(dt)
+        case .sling:
+            sling()
+        case .tightrope:
+            balance(dt)
+        case .build:
+            build(dt)
+        case .lurk:
+            lurk(dt)
         case .spin:
             web?.spun += CGFloat(dt) * 360 * size
             if let web = web {
@@ -525,8 +679,17 @@ struct PetBrain {
         }
         if web != nil, !onWeb {
             web?.empty += dt
-            if web!.empty > PetWeb.keepFor {
+            if web!.empty > web!.keepFor {
                 web = nil
+            }
+        }
+        if net != nil {
+            net?.jolt.age += dt
+            let busy = act == .build || act == .lurk || flight?.then == .lurk || bugs.contains { $0.stuck }
+            let empty = busy ? 0 : (net?.empty ?? 0) + dt
+            net?.empty = empty
+            if let web = net, empty > web.keepFor {
+                net = nil
             }
         }
         let after = body, step = CGFloat(max(dt, 0.001))
@@ -547,7 +710,7 @@ struct PetBrain {
         }
         keyHeat = min(6, max(0, keyHeat - dt * 1.5) + Double(keys))
         stillFor = moved > 1 || keys > 0 ? 0 : stillFor + dt
-        if act != .look, act != .stalk, act != .crouch, act != .cast {
+        if act != .look, act != .stalk, act != .crouch, act != .cast, act != .lurk, act != .tightrope {
             gaze = mouse
         }
 
@@ -661,14 +824,15 @@ struct PetBrain {
                 && l.frame.maxX > bounds.minX + 120 && l.frame.minX < bounds.maxX - 120
         }
         let playmate = away > 130 && away < 460 && stillFor < 3
-        let odds: [Double] = [2, 1.5, 1.4, 1.2, 2, 3, playmate ? 4 : 0, seat == nil ? 0 : 2.5]
-        let allowed = odds.enumerated().map { $0.offset == lastIdea ? 0 : $0.element }
+        let odds: [Double] = [1.2, 0.8, 1, 0.6, 1.2, 2, playmate ? 3 : 0, seat == nil ? 0 : 2.5, 3, 2.5, net == nil ? 2 : 0, 2.2, 2.2, 1]
+        // Nothing she did a moment ago.
+        let allowed = odds.enumerated().map { lastIdeas.contains($0.offset) ? 0 : $0.element }
         var pick = Double.random(in: 0..<allowed.reduce(0, +)), idea = 0
         while pick >= allowed[idea], idea < allowed.count - 1 {
             pick -= allowed[idea]
             idea += 1
         }
-        lastIdea = idea
+        lastIdeas = Array((lastIdeas + [idea]).suffix(5))
         switch idea {
         case 0: enter(.look)
         case 1: enter(.wave)
@@ -677,7 +841,238 @@ struct PetBrain {
         case 4: flip()
         case 5: hunt()
         case 6: playPounce()
-        default: seat.map { climb(onto: $0) }
+        case 7: seat.map { climb(onto: $0) }
+        case 8: tour()
+        case 9: hangOut()
+        case 10: relax()
+        case 11: enterSling()
+        case 12: walkTheLine()
+        default: enter(.preen)
+        }
+    }
+
+    /// Across the screen from thread to thread, and back.
+    mutating func tour() {
+        var steps: [Step] = [], x = ground.x, way: CGFloat = ground.x > bounds.midX ? -1 : 1
+        for _ in 0..<Int.random(in: 2...4) {
+            let stride = CGFloat.random(in: 260...430)
+            if !(bounds.minX + 70...bounds.maxX - 70).contains(x + way * stride) {
+                way = -way
+            }
+            x += way * stride
+            let y = bounds.midY + .random(in: -0.1...0.22) * bounds.height
+            steps.append(Int.random(in: 0..<4) == 0 ? .zip(inside(CGPoint(x: x, y: y + 90))) : .swing(inside(CGPoint(x: x, y: y))))
+        }
+        let home = beside(lastMouse)
+        perform(steps + [.swing(home)], then: .sit)
+    }
+
+    /// Up to the top, and down again on a thread, headfirst.
+    mutating func hangOut() {
+        let x = min(max(lastMouse.x + (ground.x < lastMouse.x ? -1 : 1) * .random(in: 150...260), bounds.minX + 70), bounds.maxX - 70)
+        perform([.zip(CGPoint(x: x, y: bounds.maxY - 75 * size)), .drop(nil)], then: .sit)
+    }
+
+    /// Makes herself a web to jump about on, away from the pointer.
+    mutating func relax() {
+        let radius = 105 * size, side: CGFloat = lastMouse.x > bounds.midX ? -1 : 1
+        let x = bounds.midX + side * .random(in: 0.2...0.34) * bounds.width
+        raise(at: CGPoint(x: x, y: bounds.maxY - radius * 1.2 - .random(in: 110...230)), radius: radius, bounces: 3)
+    }
+
+    private mutating func raise(at p: CGPoint, radius: CGFloat, bounces: Int) {
+        let edge = radius * 1.12
+        let hub = CGPoint(x: min(max(p.x, bounds.minX + edge), bounds.maxX - edge), y: min(max(p.y, bounds.minY + edge), bounds.maxY - edge))
+        net = PetWeb(around: hub, radius: radius, top: bounds.maxY)
+        self.bounces = bounces
+        perform([.zip(CGPoint(x: hub.x, y: hub.y - lift))], then: .build)
+    }
+
+    private mutating func build(_ dt: Double) {
+        guard let web = net else {
+            enter(.sit)
+            return
+        }
+        // The spokes all at once, then round and round.
+        net?.shot = min(1, CGFloat(time / 0.3))
+        if time > 0.4 {
+            net?.spun += CGFloat(dt) * 760 * size
+        }
+        if time - dt <= 0.4, time > 0.4 {
+            net?.jolt = (0, 0.5)
+        }
+        let tip = web.spun > 0 ? web.path().tip : web.hub
+        go(to: CGPoint(x: tip.x, y: tip.y - lift), pace: 1100 * size, dt)
+        if web.done {
+            net?.jolt = (0, 0.8)
+            enter(.lurk)
+        }
+    }
+
+    /// On foot, straight there. True once she's arrived.
+    @discardableResult
+    private mutating func go(to p: CGPoint, pace: CGFloat, _ dt: Double) -> Bool {
+        let dx = p.x - ground.x, dy = p.y - ground.y, left = hypot(dx, dy), step = pace * CGFloat(dt)
+        guard left > step else {
+            ground = p
+            return true
+        }
+        ground.x += dx / left * step
+        ground.y += dy / left * step
+        return false
+    }
+
+    /// On her web: fetches what's stuck in it, jumps about, and goes when there's nothing left.
+    private mutating func lurk(_ dt: Double) {
+        guard let web = net else {
+            enter(.sit)
+            return
+        }
+        if chewing > 0 {
+            chewing -= dt
+            return
+        }
+        let caught = bugs.filter(\.stuck).min { hypot($0.position.x - body.x, $0.position.y - body.y) < hypot($1.position.x - body.x, $1.position.y - body.y) }
+        if let b = caught {
+            rested = 0
+            gaze = b.position
+            if go(to: CGPoint(x: b.position.x, y: b.position.y - lift), pace: 560 * size, dt) {
+                eat(b.id)
+                net?.jolt = (0, 0.5)
+                chewing = 0.45
+            }
+            return
+        }
+        guard go(to: CGPoint(x: web.hub.x, y: web.hub.y - lift), pace: 420 * size, dt) else {
+            return
+        }
+        rested += dt
+        gaze = nearestBug()?.position ?? lastMouse
+        if !bugs.isEmpty {
+            // A few more may blunder into it.
+            if rested > 3 {
+                enter(.sit)
+            }
+        } else if bounces > 0, rested > 0.45 {
+            bounces -= 1
+            let turns: CGFloat = bounces == 0 ? 2 : bounces == 1 ? 1 : 0
+            leap(to: ground, height: (70 + 45 * CGFloat(3 - bounces)) * size, turns: Bool.random() ? turns : -turns, then: .lurk)
+        } else if rested > 2.5 {
+            travel(to: beside(lastMouse), then: .sit)
+        }
+    }
+
+    private mutating func bounce(_ dt: Double) {
+        let fall = 0.5, t = time
+        let home = drop.low + 0.4 * (drop.from - drop.low)
+        let y: CGFloat
+        if t < fall {
+            y = drop.from + (drop.low - drop.from) * CGFloat(1 - cos(.pi * t / fall)) / 2
+        } else {
+            y = home + (drop.low - home) * CGFloat(cos((t - fall) * 6.5) * exp(-(t - fall) * 1.5))
+        }
+        let sway = CGFloat(sin(t * 1.9)) * 14 * size * CGFloat(min(1, t))
+        ground = CGPoint(x: drop.top.x + sway, y: y - lift)
+        threadFrom = drop.top
+        if let id = drop.catches, t >= fall - 0.04 {
+            drop.catches = nil
+            if bugs.contains(where: { $0.id == id }) {
+                eat(id)
+                chewing = 1
+            }
+        }
+        chewing = max(0, chewing - dt)
+        if bugs.isEmpty, drop.catches == nil, t - dt <= 1.3, t > 1.3, Bool.random() {
+            onEvent?(.word(["HI!", "BOO!", "PSST!"].randomElement()!))
+        }
+        if t > (bugs.isEmpty ? 4.5 : 1.5) {
+            // Lets go and turns the right way up.
+            let way: CGFloat = Bool.random() ? 1 : -1
+            let p = bugs.isEmpty ? beside(lastMouse) : inside(CGPoint(x: ground.x + way * 80, y: ground.y - 70))
+            leap(to: p, height: 40, turns: 1, then: .sit, lean: 0.5)
+        }
+    }
+
+    mutating func enterSling() {
+        guard !calm else {
+            return
+        }
+        guard ground.y > bounds.minY + 120 * size else {
+            flip()
+            return
+        }
+        let target = prey
+        enter(.sling)
+        prey = target
+        base = ground
+        let up = min(bounds.maxY - 4, body.y + 190 * size)
+        ropes = [-1, 1].map { CGPoint(x: min(max(body.x + $0 * 150 * size, bounds.minX), bounds.maxX), y: up) }
+        onEvent?(.fwip)
+    }
+
+    /// Where the sling sends her, and over what.
+    private var aim: CGPoint {
+        if let b = bug {
+            let x = min(max(2 * b.position.x - base.x, base.x - 700), base.x + 700)
+            return inside(CGPoint(x: x, y: base.y))
+        }
+        return beside(lastMouse)
+    }
+
+    private mutating func sling() {
+        let to = aim, d = max(1, hypot(to.x - base.x, 200)), pull = CGFloat(1 - pow(1 - min(1, time / 0.8), 3)) * 95 * size
+        let shiver = time > 0.6 ? CGFloat(sin(time * 60)) * 1.6 : 0
+        ground = CGPoint(x: min(max(base.x - (to.x - base.x) / d * pull + shiver, bounds.minX + 30), bounds.maxX - 30), y: base.y - 200 / d * pull)
+        if let b = bug {
+            gaze = b.position
+        }
+        guard time > 1.05 else {
+            return
+        }
+        onEvent?(.boop)
+        let way: CGFloat = to.x > ground.x ? -1 : 1
+        if let b = bug, abs(b.position.x - (ground.x + to.x) / 2) < 60 * size, b.position.y > (ground.y + to.y) / 2 + lift + 20 {
+            leap(to: to, height: b.position.y - lift - (ground.y + to.y) / 2, turns: 2 * way, then: .munch, catches: b.id)
+        } else {
+            leap(to: to, height: 420, turns: 3 * way, then: .sit)
+        }
+    }
+
+    mutating func walkTheLine() {
+        let way: CGFloat = ground.x > bounds.midX ? -1 : 1
+        let y = min(ground.y + 40, bounds.maxY - 120)
+        let a = min(max(ground.x - way * 50, bounds.minX + 10), bounds.maxX - 10)
+        let b = min(max(ground.x + way * .random(in: 380...560), bounds.minX + 10), bounds.maxX - 10)
+        enter(.tightrope)
+        base = CGPoint(x: ground.x, y: y)
+        ropes = [CGPoint(x: a, y: y + 6), CGPoint(x: b, y: y + 6)]
+        onEvent?(.fwip)
+    }
+
+    /// How far she leans over on the tightrope, from -1 to 1.
+    var wobble: CGFloat {
+        guard act == .tightrope else {
+            return 0
+        }
+        let slip = max(0, 1 - abs(time - 2.2) / 0.5)
+        return CGFloat(0.35 * sin(time * 3.4) + slip * sin(time * 19))
+    }
+
+    private mutating func balance(_ dt: Double) {
+        let end = ropes[1], way: CGFloat = end.x < base.x ? -1 : 1
+        let length = max(1, abs(end.x - ropes[0].x)), along = min(1, max(0, abs(ground.x - ropes[0].x) / length))
+        // Her weight pulls it down in the middle.
+        let deep = base.y - 30 * size * sin(.pi * along) + 2.5 * CGFloat(sin(time * 9))
+        ground.y += (deep - ground.y) * CGFloat(1 - exp(-dt * 10))
+        gaze = CGPoint(x: end.x + way * 60, y: body.y)
+        if time - dt <= 1.8, time > 1.8 {
+            onEvent?(.word("WHOA!"))
+        }
+        if time > 0.35, !(1.8...2.6).contains(time) {
+            ground.x += way * 125 * size * CGFloat(dt)
+        }
+        if abs(end.x - ground.x) < 45 || (end.x - ground.x) * way < 0 || !bugs.isEmpty && time > 0.8 {
+            leap(to: inside(CGPoint(x: ground.x + way * 70, y: base.y - 60)), height: 90 * size, turns: -way, then: .enjoy)
         }
     }
 
@@ -726,7 +1121,7 @@ struct PetBrain {
         }
         wakeful = 0
         // Half a web is no use to anyone.
-        web?.empty = PetWeb.keepFor - 2
+        web?.empty = 38
         leap(to: beside(lastMouse), then: .sit)
     }
 
@@ -775,9 +1170,35 @@ struct PetBrain {
         for i in bugs.indices {
             bugs[i].age += dt
             let b = bugs[i]
-            let caught = catching?.id == b.id || (b.id == prey && act == .fly && flight?.catches == true)
+            if b.stuck, let web = net {
+                // It buzzes, but it isn't going anywhere.
+                let s = web.shake
+                bugs[i].position = CGPoint(x: web.hub.x + (b.home.x - web.hub.x) * s + CGFloat(sin(b.age * 47)) * 1.5,
+                                           y: web.hub.y + (b.home.y - web.hub.y) * s + CGFloat(cos(b.age * 41)) * 1.5)
+                continue
+            }
+            if b.stuck {
+                bugs[i].stuck = false
+            }
+            let caught = catching.contains { $0.id == b.id && $0.time > 0 } || flight?.catches == b.id || (act == .bungee && drop.catches == b.id)
             guard !caught else {
                 continue
+            }
+            if let web = net, web.done, !calm {
+                let dx = web.hub.x - b.position.x, dy = web.hub.y - b.position.y, d = hypot(dx, dy)
+                if d < web.radius * 0.97 {
+                    bugs[i].stuck = true
+                    bugs[i].lured = false
+                    bugs[i].home = b.position
+                    net?.jolt = (0, 0.6)
+                    continue
+                }
+                // They can't keep away from it.
+                let h = max(1, hypot(web.hub.x - b.home.x, web.hub.y - b.home.y))
+                if act == .lurk, h < 560, h > 20 {
+                    bugs[i].home.x += (web.hub.x - b.home.x) / h * 130 * CGFloat(dt)
+                    bugs[i].home.y += (web.hub.y - b.home.y) / h * 130 * CGFloat(dt)
+                }
             }
             let t = b.age + b.seed
             var want = CGPoint(x: b.home.x + CGFloat(cos(t * 1.7) + 0.5 * sin(t * 3.1)) * 46 * size, y: b.home.y + CGFloat(sin(t * 2.6)) * 30 * size)
@@ -800,13 +1221,121 @@ struct PetBrain {
 
     private mutating func go(after b: Bug) {
         prey = b.id
-        let far = hypot(b.home.x - body.x, b.home.y - body.y)
-        guard far > 230 * size, !b.lured else {
+        if b.stuck, net != nil, !calm {
+            bounces = 0
+            perform([.zip(CGPoint(x: b.position.x, y: b.position.y - lift))], then: .lurk)
+            return
+        }
+        guard !calm, !b.lured else {
             enter(.stalk)
             return
         }
-        let side: CGFloat = ground.x < b.home.x ? -1 : 1
-        travel(to: inside(CGPoint(x: b.home.x + side * 105 * size, y: b.home.y - 110 * size)), then: .stalk)
+        begin(choose(for: b))
+    }
+
+    private mutating func choose(for b: Bug) -> Hunt {
+        let n = bugs.count, above = bounds.maxY - b.position.y, d = hypot(b.position.x - body.x, b.position.y - body.y)
+        func odds(_ h: Hunt) -> Double {
+            switch h {
+            case .pounce: return 1.5
+            case .cast: return n == 1 ? 1 : 0.3
+            case .volley: return n > 1 ? 2.2 : 0
+            case .zips: return n > 1 ? 3 : 1.5
+            case .trapeze: return above > 260 && bounds.width > 700 ? 2.5 : 0
+            case .bungee: return above > 250 ? 2 : 0
+            case .sling: return ground.y > bounds.minY + 120 * size && abs(b.position.x - ground.x) < 340 && b.position.y > body.y + 30 ? 2 : 0
+            case .web: return net == nil && n > 1 && d < 900 ? (n > 2 ? 4 : 1.5) : 0
+            }
+        }
+        let fresh = Hunt.allCases.map { h in (h, lastHunts.contains(h) ? 0 : odds(h)) }
+        var pick = Double.random(in: 0..<max(0.01, fresh.reduce(0) { $0 + $1.1 }))
+        for (h, o) in fresh where o > 0 {
+            if pick < o {
+                return h
+            }
+            pick -= o
+        }
+        return .cast
+    }
+
+    private mutating func begin(_ hunt: Hunt) {
+        lastHunts = Array((lastHunts + [hunt]).suffix(3))
+        guard let b = bug else {
+            return
+        }
+        if hunt == .pounce {
+            let far = hypot(b.home.x - body.x, b.home.y - body.y)
+            guard far > 230 * size else {
+                enter(.stalk)
+                return
+            }
+            let side: CGFloat = ground.x < b.home.x ? -1 : 1
+            travel(to: inside(CGPoint(x: b.home.x + side * 105 * size, y: b.home.y - 110 * size)), then: .stalk)
+            return
+        }
+        enter(.crouch)
+        plotting = hunt
+    }
+
+    /// Lets flies go near her and has her get them one particular way.
+    mutating func hunt(by way: Hunt, flies: Int) {
+        for i in 0..<flies {
+            let a = CGFloat(i) * 2.4
+            feed(at: CGPoint(x: body.x + 210 + 90 * cos(a) * sqrt(CGFloat(i)), y: body.y + 80 + 70 * sin(a) * sqrt(CGFloat(i))))
+        }
+        prey = nearestBug()?.id
+        begin(way)
+    }
+
+    private mutating func start(_ hunt: Hunt) {
+        guard let b = bug else {
+            enter(.sit)
+            return
+        }
+        switch hunt {
+        case .pounce:
+            enter(.stalk)
+        case .cast:
+            enter(.cast)
+            throwThreads(at: [b])
+        case .volley:
+            let all = bugs.sorted { hypot($0.position.x - body.x, $0.position.y - body.y) < hypot($1.position.x - body.x, $1.position.y - body.y) }
+            enter(.cast)
+            throwThreads(at: Array(all.prefix(5)))
+        case .zips:
+            // Always on to the nearest one.
+            var left = bugs, at = body, steps: [Step] = []
+            while steps.count < 5, let next = left.min(by: { hypot($0.position.x - at.x, $0.position.y - at.y) < hypot($1.position.x - at.x, $1.position.y - at.y) }) {
+                steps.append(.zipAt(next.id))
+                at = next.position
+                left.removeAll { $0.id == next.id }
+            }
+            perform(steps + [.land], then: .munch)
+        case .trapeze:
+            let way: CGFloat = body.x < b.position.x ? 1 : -1
+            var x = b.position.x - way * 260
+            if !(bounds.minX + 60...bounds.maxX - 60).contains(x) {
+                x = b.position.x + way * 260
+            }
+            let on = bugs.filter { $0.id != b.id && $0.position.y < bounds.maxY - 200 }.randomElement()
+            perform([.zip(inside(CGPoint(x: x, y: b.position.y + 210))), .swingBy(b.id)] + (on.map { [.swingBy($0.id)] } ?? []) + [.land], then: .munch)
+        case .bungee:
+            perform([.zip(CGPoint(x: b.position.x, y: bounds.maxY - 75 * size)), .drop(b.id)], then: .sit)
+        case .sling:
+            enterSling()
+        case .web:
+            let radius = 115 * size
+            // Where it gets the most of them.
+            let spot = bugs.max { a, c in
+                func near(_ b: Bug) -> Int {
+                    bugs.filter { hypot($0.home.x - b.home.x, $0.home.y - b.home.y) < radius * 2 }.count
+                }
+                return near(a) < near(c)
+            } ?? b
+            let around = bugs.filter { hypot($0.home.x - spot.home.x, $0.home.y - spot.home.y) < radius * 2 }
+            let n = CGFloat(around.count)
+            raise(at: CGPoint(x: around.reduce(0) { $0 + $1.home.x } / n, y: around.reduce(0) { $0 + $1.home.y } / n), radius: radius, bounces: 2)
+        }
     }
 
     private mutating func stalk(_ dt: Double) {
@@ -820,45 +1349,58 @@ struct PetBrain {
         }
         // Mostly she pounces. Sometimes, or when it's out of reach, she throws a thread.
         let reach = hypot(b.position.x - body.x, b.position.y - body.y)
-        if calm || reach > 260 * size || Int.random(in: 0..<3) == 0 {
+        if calm || reach > 260 * size || Int.random(in: 0..<4) == 0 {
             enter(.cast)
-            startCast(b)
+            throwThreads(at: [b])
         } else {
             enter(.crouch)
         }
     }
 
-    private mutating func startCast(_ b: Bug) {
-        catching = (b.id, b.position, 0)
+    private mutating func throwThreads(at flies: [Bug]) {
+        catching = flies.enumerated().map { Cast(id: $1.id, from: $1.position, time: -0.13 * Double($0)) }
         onEvent?(.fwip)
     }
 
-    /// Where the thread she threw ends for now.
-    var castTip: CGPoint? {
-        guard let c = catching, let b = bugs.first(where: { $0.id == c.id }) else {
-            return nil
+    /// Where the threads she threw end for now.
+    var castTips: [CGPoint] {
+        catching.compactMap { c in
+            guard c.time > 0, let b = bugs.first(where: { $0.id == c.id }) else {
+                return nil
+            }
+            let t = CGFloat(min(1, c.time / 0.14))
+            return CGPoint(x: body.x + (b.position.x - body.x) * t, y: body.y + (b.position.y - body.y) * t)
         }
-        let t = CGFloat(min(1, c.time / 0.14))
-        return CGPoint(x: body.x + (b.position.x - body.x) * t, y: body.y + (b.position.y - body.y) * t)
     }
 
-    /// Pulls in what's on the thread. True once it's eaten, or got away.
+    /// Pulls in what's on the threads. True once it's all eaten, or got away.
     private mutating func reel(_ dt: Double) -> Bool {
-        guard var c = catching, let i = bugs.firstIndex(where: { $0.id == c.id }) else {
-            catching = nil
-            return true
+        for (n, old) in catching.enumerated() {
+            var c = old
+            guard let i = bugs.firstIndex(where: { $0.id == c.id }) else {
+                continue
+            }
+            if c.time <= 0 {
+                c.from = bugs[i].position
+                if c.time + dt > 0, n > 0 {
+                    onEvent?(.zip)
+                }
+            }
+            c.time += dt
+            catching[n] = c
+            guard c.time > 0 else {
+                continue
+            }
+            gaze = bugs[i].position
+            let t = CGFloat(min(1, max(0, (c.time - 0.2) / 0.4))), eased = t * t
+            bugs[i].position = CGPoint(x: c.from.x + (body.x - c.from.x) * eased, y: c.from.y + (body.y - 6 * size - c.from.y) * eased)
+            if t >= 1 {
+                eat(c.id)
+            }
         }
-        c.time += dt
-        catching = c
-        gaze = bugs[i].position
-        let t = CGFloat(min(1, max(0, (c.time - 0.2) / 0.4))), eased = t * t
-        bugs[i].position = CGPoint(x: c.from.x + (body.x - c.from.x) * eased, y: c.from.y + (body.y - 6 * size - c.from.y) * eased)
-        guard t >= 1 else {
-            return false
-        }
-        catching = nil
-        eat(bugs[i].id)
-        return true
+        let left = bugs.map(\.id)
+        catching.removeAll { !left.contains($0.id) }
+        return catching.isEmpty
     }
 
     private mutating func eat(_ id: Int) {
@@ -889,7 +1431,7 @@ struct PetBrain {
         if let b = bug {
             // Passes through the fly at the top of the leap.
             let to = inside(CGPoint(x: 2 * b.position.x - ground.x, y: ground.y))
-            leap(to: to, height: max(30, b.position.y - ground.y - lift), then: .munch, catches: true)
+            leap(to: to, height: max(30, b.position.y - ground.y - lift), turns: Int.random(in: 0..<3) == 0 ? (to.x > ground.x ? -1 : 1) : 0, then: .munch, catches: b.id)
         } else {
             let to = inside(CGPoint(x: mouse.x, y: mouse.y - lift - 34 * size))
             leap(to: to, then: .sit)
@@ -986,7 +1528,7 @@ struct PetBrain {
             }
         }
         chewing = max(0, chewing - dt)
-        if catching != nil {
+        if !catching.isEmpty {
             if reel(dt) {
                 chewing = 1.2
                 untilCast = 1.4
@@ -998,7 +1540,8 @@ struct PetBrain {
             gaze = b.position
             untilCast -= dt
             if untilCast < 0 {
-                startCast(b)
+                let near = bugs.sorted { hypot($0.position.x - body.x, $0.position.y - body.y) < hypot($1.position.x - body.x, $1.position.y - body.y) }
+                throwThreads(at: Array(near.prefix(Int.random(in: 1...3))))
             }
             return
         }
@@ -1018,7 +1561,7 @@ struct PetBrain {
     /// You took hold of her.
     mutating func grab() {
         prey = nil
-        catching = nil
+        catching = []
         pouncing = false
         stirred = 0
         let from = body, v = velocity
@@ -1060,7 +1603,7 @@ struct PetBrain {
             break
         default:
             prey = nil
-            catching = nil
+            catching = []
             pouncing = false
             onEvent?(.boop)
             if calm {
@@ -1083,7 +1626,7 @@ struct PetBrain {
         let scary: CGFloat = level == 5 ? 700 : level == 4 ? 380 : level == 3 ? 160 : 0
         if distance < scary {
             prey = nil
-            catching = nil
+            catching = []
             pouncing = false
             onEvent?(.word("!"))
             let away = max(1, hypot(body.x - p.x, body.y - p.y))
@@ -1109,7 +1652,7 @@ struct PetBrain {
             return
         }
         prey = nil
-        catching = nil
+        catching = []
         if dangling {
             enter(.hang)
             cheer = 4.2
