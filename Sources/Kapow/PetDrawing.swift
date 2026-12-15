@@ -30,7 +30,10 @@ final class PetDrawing {
     private let webShadow = CAShapeLayer(), webLine = CAShapeLayer()
     private let threadInk = CAShapeLayer(), thread = CAShapeLayer()
     private let puppet = CALayer()
-    private let scrapLayer = CALayer()
+    private let scrapLayer = CALayer(), bugLayer = CALayer()
+    private let castInk = CAShapeLayer(), cast = CAShapeLayer()
+    private var bugLayers: [Int: CALayer] = [:]
+    private lazy var flies = [0.45, -0.1].map { paintFly($0) }
     private let ctx: CGContext
     private let canvas: CGFloat
     private let k: CGFloat
@@ -46,11 +49,11 @@ final class PetDrawing {
     private var low: CGFloat = 0
     private var rump: CGFloat = 0
     private var fan: CGFloat = 0
-    private var laptop: CGFloat = 0
     private var landed: CGFloat = 0
     private var wasAirborne = false
     private var pawBeat = [0.0, 0.0]
-    private var lastTaps = 0
+    private var lastThreads = 0
+    private let weaving: PetWeaving
 
     private static let fur = Ink.hex(0x7B35FF), furDark = Ink.hex(0x3A12A8), furLight = Ink.hex(0xB48CFF)
     private static let coat = Ink.hex(0x2B1463), coatDots = Ink.hex(0xFF1F8F)
@@ -58,6 +61,7 @@ final class PetDrawing {
 
     init(size: CGFloat = 1.2) {
         k = size
+        weaving = PetWeaving(size: size)
         canvas = (250 * size).rounded()
         ctx = CGContext.rgba(width: Int(canvas * 2), height: Int(canvas * 2))!
         ctx.scaleBy(x: 2, y: 2)
@@ -67,15 +71,19 @@ final class PetDrawing {
         puppet.bounds = CGRect(x: 0, y: 0, width: canvas, height: canvas)
         puppet.contentsScale = 2
         for (l, color, width) in [(webShadow, ComicBurst.ink, 3.6), (webLine, ComicBurst.white, 1.7),
-                                  (threadInk, ComicBurst.ink, 4), (thread, ComicBurst.white, 2)] as [(CAShapeLayer, CGColor, CGFloat)] {
+                                  (threadInk, ComicBurst.ink, 4), (thread, ComicBurst.white, 2),
+                                  (castInk, ComicBurst.ink, 4), (cast, ComicBurst.white, 2)] as [(CAShapeLayer, CGColor, CGFloat)] {
             l.strokeColor = color
             l.fillColor = nil
             l.lineWidth = width
             l.lineCap = .round
             layer.addSublayer(l)
         }
+        layer.addSublayer(weaving.layer)
         layer.addSublayer(puppet)
+        layer.addSublayer(bugLayer)
         layer.addSublayer(scrapLayer)
+        _ = flies
     }
 
     func reset(to brain: PetBrain) {
@@ -86,7 +94,7 @@ final class PetDrawing {
         scraps.forEach { $0.layer.removeFromSuperlayer() }
         scraps = []
         wasAirborne = true
-        lastTaps = brain.taps
+        lastThreads = brain.threads
     }
 
     // MARK: Pose
@@ -119,6 +127,14 @@ final class PetDrawing {
         func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: x * k, y: y * k)
         }
+        if brain.typing, i % 4 == (brain.weavingSide < 0 ? 0 : 3) {
+            // Two paws at the rim of the web, plucking by turns.
+            let pull = CGFloat(max(0, pawBeat[near ? 0 : 1]) / 0.12)
+            return at(side * (40 - 5 * pull), (near ? 3 : 21) + (near ? -6 : 6) * pull)
+        }
+        if brain.chewing > 0, near, !outer {
+            return at(side * 6 + facing * 8, -10 + 2.5 * CGFloat(sin(t * 24 + Double(side))))
+        }
         switch brain.act {
         case .wave where near && outer && side == (facing < 0 ? -1 : 1):
             return at(side * (33 + 9 * CGFloat(sin(t * 15))), 37)
@@ -131,10 +147,6 @@ final class PetDrawing {
         case .stretch where near || outer:
             let up = CGFloat(sin(min(1, t / 1.5) * .pi))
             return at(side * (34 + 12 * up), -20 + 56 * up * (near ? 1 : 0.7))
-        case .type where near && i % 4 == (facing < 0 ? 1 : 2):
-            return at(side * 21, -13 + CGFloat(pawBeat[0] > 0 ? 0 : 7))
-        case .type where !near && i % 4 == (facing < 0 ? 1 : 2):
-            return at(side * 27, -12 + CGFloat(pawBeat[1] > 0 ? 0 : 7))
         case .munch where near && !outer:
             return at(side * 6 + facing * 8, -10 + 2.5 * CGFloat(sin(t * 24 + Double(side))))
         case .perch where near:
@@ -219,12 +231,13 @@ final class PetDrawing {
         case .sleep: return brain.stirred > 0 ? .stirring : .asleep
         case .enjoy: return .happy
         case .held: return hypot(brain.velocity.dx, brain.velocity.dy) > 260 ? .happy : .awake
-        case .hang: return brain.cheer > 0 ? .proud : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
+        case .hang: return brain.cheer > 0 ? .proud : brain.chewing > 0 ? .chewing : brain.catching != nil ? .focused : brain.typing && weaving.sinceDone < 1.2 ? .happy : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
         case .dance: return .proud
         case .dizzy: return .dizzy
         case .panic: return .scared
         case .munch: return .chewing
-        case .crouch, .stalk: return .focused
+        case .crouch, .stalk, .cast: return .focused
+        case .type: return weaving.sinceDone < 1.2 ? .happy : .awake
         case .stretch: return brain.time < 1.3 ? .yawn : .happy
         case .wave: return .happy
         case .arrive: return .awake
@@ -247,8 +260,8 @@ final class PetDrawing {
             turn = v.dx > 0 ? 1 : -1
         } else if brain.act == .dance || brain.act == .stretch {
             turn = 0
-        } else if brain.act == .type {
-            turn = facing < 0 ? -1 : 1
+        } else if brain.typing {
+            turn = brain.weavingSide
         } else if brain.act == .sleep {
             turn = 0.35
         }
@@ -258,17 +271,19 @@ final class PetDrawing {
         PetDrawing.ease(&rump, to: crouching ? 1 : brain.act == .dance ? 0.75 : 0, dt, 12)
         let showing = brain.act == .dance || brain.cheer > 0
         PetDrawing.ease(&fan, to: showing ? 1 : 0, dt, showing ? 7 : 14)
-        PetDrawing.ease(&laptop, to: brain.act == .type ? 1 : 0, dt, 14)
         if wasAirborne, !brain.airborne {
             landed = 1
         }
         wasAirborne = brain.airborne
         landed *= CGFloat(exp(-dt * 9))
         pawBeat = pawBeat.map { $0 - dt }
-        if brain.taps != lastTaps {
-            pawBeat[brain.taps % 2] = 0.09
-            lastTaps = brain.taps
+        let woven = brain.threads - lastThreads
+        lastThreads = brain.threads
+        if woven > 0 {
+            pawBeat[brain.threads % 2] = 0.12
         }
+        let side = brain.weavingSide
+        weaving.update(dt, keys: woven, weaving: brain.typing, centre: CGPoint(x: brain.body.x + side * 76 * k, y: brain.body.y + 13 * k), side: side)
 
         // Turned over in a flip, leaning into a walk, swinging from a thread.
         var tilt: CGFloat = 0
@@ -298,6 +313,7 @@ final class PetDrawing {
         puppet.position = brain.body
         paint(brain, tilt: tilt, speed: speed)
         puppet.contents = ctx.makeImage()
+        drawBugs(brain)
         driftScraps(dt)
     }
 
@@ -472,7 +488,7 @@ final class PetDrawing {
             sink.x += CGFloat(sin(brain.time * 11)) * 2.2 * k
         } else if act == .panic {
             sink.x += .random(in: -1.6...1.6) * k
-        } else if act == .type, pawBeat.contains(where: { $0 > 0 }) {
+        } else if brain.typing, pawBeat.contains(where: { $0 > 0 }) {
             sink.y -= 1.2 * k
         }
         let limbs = feet.indices.map { limb($0, brain, tilt: tilt, sink: sink) }
@@ -493,11 +509,12 @@ final class PetDrawing {
         }
 
         let wag = act == .crouch ? CGFloat(sin(brain.time * 26)) * 3.4 : act == .dance ? CGFloat(sin(brain.time * 15.6)) * 2 : 0
-        let back = CGPoint(x: (-19 * f + wag) * k, y: (7 + 5 * (1 - abs(f)) + rump * 11) * k)
+        let back = CGPoint(x: (-19 * f * (1 + CGFloat(brain.full) * 0.03) + wag) * k, y: (7 + 5 * (1 - abs(f)) + rump * 11) * k)
         let head = CGPoint(x: 7 * f * k, y: (-rump * (act == .crouch ? 4 : 0)) * k)
         let rear: CGFloat = f >= 0 ? .pi : 0
         let rearUp = f >= 0 ? rear - 0.55 : rear + 0.55
-        let abdomen = fluff(back, 20 * k, 17.5 * k, tufts: [(rearUp, 5 * k), (f >= 0 ? rear + 0.25 : 2 * .pi - 0.25, 4 * k)])
+        let belly = 1 + CGFloat(brain.full) * 0.065
+        let abdomen = fluff(back, 20 * k * belly, 17.5 * k * belly, tufts: [(rearUp, 5 * k), (f >= 0 ? rear + 0.25 : 2 * .pi - 0.25, 4 * k)])
         let brow = .pi / 2 - f * 0.25
         let skull = fluff(head, 22.5 * k, 19 * k, tufts: [(brow, 7 * k), (brow + 0.75, 3.5 * k), (brow - 0.75, 3.5 * k),
                                                             (.pi + 0.35, 3.5 * k), (2 * .pi - 0.35, 3.5 * k)])
@@ -529,13 +546,11 @@ final class PetDrawing {
         rearEnd(abdomen, back)
         ctx.restoreGState()
         limbs.filter(\.near).forEach(leg)
-        if laptop > 0.05 {
-            computer(brain)
-        }
         ctx.saveGState()
         pose()
-        // Typing, she has eyes for her own screen only.
-        let look = brain.act == .type ? CGPoint(x: facing * 60, y: -32) : CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
+        // Weaving, she watches her paws, and when you pause she looks up.
+        let gaze = CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
+        let look = brain.typing ? (brain.thinking ? gaze : CGPoint(x: brain.weavingSide * 60, y: 4)) : gaze
         headAndFace(skull, head, face, look: look, time: brain.time)
         ctx.restoreGState()
         if act == .dizzy {
@@ -546,9 +561,6 @@ final class PetDrawing {
                 fill(ComicBurst.star(points: 5, outer: 6.5 * k, inner: 2.8 * k, wobble: 0), PetDrawing.sock, line: 1.6)
                 ctx.restoreGState()
             }
-        }
-        if let bug = brain.bug {
-            fly(bug, CGPoint(x: bug.position.x - brain.body.x, y: bug.position.y - brain.body.y))
         }
     }
 
@@ -635,30 +647,6 @@ final class PetDrawing {
                 ctx.restoreGState()
             }
         }
-    }
-
-    private func computer(_ brain: PetBrain) {
-        let side: CGFloat = facing < 0 ? -1 : 1
-        ctx.saveGState()
-        ctx.translateBy(x: side * 25 * k, y: -brain.lift - 1 * k)
-        ctx.scaleBy(x: side * laptop, y: laptop)
-        let base = CGMutablePath()
-        base.addLines(between: [CGPoint(x: -14 * k, y: -3 * k), CGPoint(x: 15 * k, y: -3 * k), CGPoint(x: 15 * k, y: 1 * k), CGPoint(x: -14 * k, y: 1 * k)])
-        base.closeSubpath()
-        let lid = CGMutablePath()
-        lid.addLines(between: [CGPoint(x: 12 * k, y: 1 * k), CGPoint(x: 16 * k, y: 1 * k), CGPoint(x: 25 * k, y: 27 * k), CGPoint(x: 21 * k, y: 28 * k)])
-        lid.closeSubpath()
-        // The glow of the screen.
-        let glow = CGMutablePath()
-        glow.addLines(between: [CGPoint(x: 13 * k, y: 3 * k), CGPoint(x: 20 * k, y: 26 * k), CGPoint(x: -4 * k, y: 22 * k), CGPoint(x: -8 * k, y: 3 * k)])
-        glow.closeSubpath()
-        halftone(glow, ComicBurst.cyan.copy(alpha: 0.9)!, towards: CGPoint(x: 1, y: 0), pitch: 4, from: -0.5)
-        for shape in [base, lid] {
-            stroke(shape, ComicBurst.white, 6)
-        }
-        fill(base, Ink.hex(0xC9D2E3), line: 2.2)
-        fill(lid, ComicBurst.cyan, line: 2.2)
-        ctx.restoreGState()
     }
 
     private func headAndFace(_ shape: CGPath, _ c: CGPoint, _ face: Face, look: CGPoint, time: Double) {
@@ -824,10 +812,40 @@ final class PetDrawing {
         }
     }
 
-    private func fly(_ bug: PetBrain.Bug, _ p: CGPoint) {
-        ctx.saveGState()
-        ctx.translateBy(x: p.x, y: p.y)
-        let flap = CGFloat(Int(bug.age * 30) % 2 == 0 ? 0.45 : -0.1)
+    private func drawBugs(_ brain: PetBrain) {
+        for (id, l) in bugLayers where !brain.bugs.contains(where: { $0.id == id }) {
+            l.removeFromSuperlayer()
+            bugLayers[id] = nil
+        }
+        for bug in brain.bugs {
+            let l = bugLayers[bug.id] ?? {
+                let new = CALayer()
+                new.bounds = CGRect(x: 0, y: 0, width: 44 * k, height: 44 * k)
+                new.contentsScale = 2
+                bugLayer.addSublayer(new)
+                bugLayers[bug.id] = new
+                return new
+            }()
+            l.contents = flies[Int(bug.age * 30) % 2]
+            l.position = bug.position
+            // It leans the way it wobbles.
+            l.transform = CATransform3DMakeRotation(0.25 * CGFloat(sin(bug.age * 7 + bug.seed)), 0, 0, 1)
+        }
+        guard let tip = brain.castTip else {
+            cast.path = nil
+            castInk.path = nil
+            return
+        }
+        let line = CGMutablePath()
+        line.move(to: CGPoint(x: brain.body.x + facing * 8 * k, y: brain.body.y - 8 * k))
+        line.addLine(to: tip)
+        cast.path = line
+        castInk.path = line
+    }
+
+    /// A fly with its wings up, and with them down.
+    private func paintFly(_ flap: CGFloat) -> CGImage? {
+        ctx.clear(CGRect(x: -canvas / 2, y: -canvas / 2, width: canvas, height: canvas))
         for side in [-1, 1] as [CGFloat] {
             ctx.saveGState()
             ctx.rotate(by: side * (-0.75 + flap))
@@ -842,7 +860,8 @@ final class PetDrawing {
         for side in [-1, 1] as [CGFloat] {
             fill(oval(CGPoint(x: side * 3 * k, y: 1.5 * k), 2.6 * k, 2.8 * k), ComicBurst.palettes[0].dots, line: 1.2)
         }
-        ctx.restoreGState()
+        let side = 88 * k
+        return ctx.makeImage()?.cropping(to: CGRect(x: canvas - side / 2, y: canvas - side / 2, width: side, height: side))
     }
 
     /// Just the face, for a button.
@@ -922,10 +941,8 @@ final class PetDrawing {
                      at: CGPoint(x: o.x, y: o.y + 34 * k), drift: CGVector(dx: .random(in: -170...170), dy: .random(in: 130...270)),
                      gravity: 420, spin: .random(in: -9...9), life: 1.1, line: 1.8)
             }
-        case .tap:
-            emit(ComicBurst.star(points: 4, outer: 5 * k, inner: 1.6 * k, wobble: 0), ComicBurst.white,
-                 at: CGPoint(x: o.x + (facing < 0 ? -1 : 1) * .random(in: 20...36) * k, y: o.y - 2 * k),
-                 drift: CGVector(dx: .random(in: -30...30), dy: 60), spin: 5, life: 0.4, line: 1.4)
+        case .nom:
+            show(.word(["NOM!", "YUM!", "CHOMP!", "GULP!"].randomElement()!))
         case .boop:
             emit(ComicBurst.lettering("BOING!", size: 25 * k, maxWidth: 150 * k), ComicBurst.palettes[0].fill,
                  at: CGPoint(x: o.x, y: o.y - 34 * k), drift: CGVector(dx: 0, dy: -14), life: 0.9, line: 2.4)

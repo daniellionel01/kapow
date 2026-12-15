@@ -99,6 +99,7 @@ final class Pet {
             switch event {
             case .boop: self?.play?(.squeak)
             case .fwip: self?.play?(.fwip)
+            case .nom: self?.play?(.bubble)
             default: break
             }
         }
@@ -207,6 +208,8 @@ final class Pet {
         // Animated on twos, like the rest of the comic effects, unless it's going somewhere. A sleeping pet
         // barely moves.
         switch brain.act {
+        case _ where !brain.bugs.isEmpty: run(every: 1.0 / 30)
+        case _ where brain.typing: run(every: 1.0 / 30)
         case .sleep: run(every: 1.0 / 8)
         case .walk, .fly, .arrive, .held: run(every: 1.0 / 30)
         case .hang where hypot(brain.velocity.dx, brain.velocity.dy) > 60: run(every: 1.0 / 30)
@@ -220,6 +223,12 @@ final class Pet {
             return
         }
         brain?.click(at: local(p), level: level)
+    }
+
+    /// Lets a fly go at the pointer.
+    func feed() {
+        brain?.feed(at: local(NSEvent.mouseLocation))
+        run(every: 1.0 / 30)
     }
 
     func celebrate() {

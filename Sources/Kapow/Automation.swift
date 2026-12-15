@@ -10,6 +10,7 @@ final class Automation {
     private let openSettings: () -> Void
     var onBubbles: (() -> Void)?
     var onMines: (() -> Void)?
+    var onFeed: (() -> Void)?
     /// The wait is over: what to announce.
     var onDone: ((String) -> Void)?
 
@@ -53,6 +54,8 @@ final class Automation {
             setLoupe(argument)
         case "bubbles":
             onBubbles?()
+        case "fly":
+            onFeed?()
         case "minesweeper":
             onMines?()
         case "done":

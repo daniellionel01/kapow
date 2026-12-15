@@ -13,13 +13,14 @@ struct Shortcut: Equatable {
     static let whiteboardDefault = Shortcut(keyCode: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥W")
     static let bubblesDefault = Shortcut(keyCode: UInt32(kVK_ANSI_B), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥B")
     static let minesDefault = Shortcut(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥M")
+    static let feedDefault = Shortcut(keyCode: UInt32(kVK_ANSI_F), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥F")
     static let petDefault = Shortcut(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥P")
     static let toolbarDefault = Shortcut(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥T")
 }
 
 /// The global shortcuts, each saved and registered on its own.
 enum ShortcutKind: CaseIterable {
-    case toggle, clear, loupe, whiteboard, toolbar, pet, bubbles, mines
+    case toggle, clear, loupe, whiteboard, toolbar, pet, bubbles, mines, feed
 
     /// What the shortcut does, to finish "the shortcut to …".
     var job: String {
@@ -32,6 +33,7 @@ enum ShortcutKind: CaseIterable {
         case .pet: return "call the desk pet or send it home"
         case .bubbles: return "open or close the bubble wrap"
         case .mines: return "open or close Minesweeper"
+        case .feed: return "feed the desk pet a fly"
         }
     }
 
@@ -45,6 +47,7 @@ enum ShortcutKind: CaseIterable {
         case .pet: return .petDefault
         case .bubbles: return .bubblesDefault
         case .mines: return .minesDefault
+        case .feed: return .feedDefault
         }
     }
 }
@@ -150,6 +153,7 @@ enum Preferences {
         case petShortcut = "shortcut.pet"
         case bubblesShortcut = "shortcut.bubbles"
         case minesShortcut = "shortcut.mines"
+        case feedShortcut = "shortcut.feed"
         case pointerSize, showShadow, fadeSeconds, penSize, trailDelay, trailSpeed, swingHeight, tapRing, screenshotFolder
         case handSound = "sound.hands"
         case tapSound, interactKeepsHand, pointerMode, turnOnAtLaunch, doubleShiftClickThrough, interactKey
@@ -238,6 +242,11 @@ enum Preferences {
         set { saveShortcut(newValue, .minesShortcut) }
     }
 
+    static var feedShortcut: Shortcut {
+        get { loadShortcut(.feedShortcut) ?? .feedDefault }
+        set { saveShortcut(newValue, .feedShortcut) }
+    }
+
     static var minesLevel: MinesLevel {
         get { defaults.string(forKey: Key.minesLevel.rawValue).flatMap(MinesLevel.init(rawValue:)) ?? .easy }
         set { set(newValue.rawValue, .minesLevel) }
@@ -272,6 +281,7 @@ enum Preferences {
         case .pet: return petShortcut
         case .bubbles: return bubblesShortcut
         case .mines: return minesShortcut
+        case .feed: return feedShortcut
         }
     }
 
@@ -285,6 +295,7 @@ enum Preferences {
         case .pet: petShortcut = s
         case .bubbles: bubblesShortcut = s
         case .mines: minesShortcut = s
+        case .feed: feedShortcut = s
         }
     }
 
