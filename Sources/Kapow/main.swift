@@ -726,6 +726,14 @@ if CommandLine.arguments.contains("--toolbar-test") {
     bar.setNeedsPermission(CommandLine.arguments.contains("--needs-permission"))
     let out = argument(after: "--toolbar-test") ?? "/tmp/toolbar.png"
     writePNG(bar.snapshot(.bar), to: out)
+    // Hidden, it's only see-through, and its buttons still notice the pointer.
+    bar.show()
+    let shown = bar.tipAppears(revealed: true), hidden = bar.tipAppears(revealed: false)
+    print("tooltip with the toolbar shown: \(shown), hidden: \(hidden)")
+    bar.hide()
+    if !shown || hidden {
+        exit(1)
+    }
     if CommandLine.arguments.contains("--hint") {
         bar.showHint([("Click", "to tap"), ("Drag", "to draw"), ("Hold ⌥", "to click for real"), ("Esc", "to exit")], for: 10)
         writePNG(bar.snapshot(.hint), to: out.replacingOccurrences(of: ".png", with: "-hint.png"))
