@@ -33,8 +33,8 @@ windows. When you stop for a while she spins a web in a corner and goes to sleep
 - **Drag her** anywhere and she stays there, hanging on a thread. Click her and she follows you again.
 - **Wake her** when she's asleep: click her. The first click only gets a grumble.
 - **Feed her** with **⌃⌥F**, which lets a fly go at the pointer. She goes after it, and gets rounder the more she eats.
-- **Type**, and she types along on her own laptop. It smokes when you're fast, and she counts your streaks. She only knows
-  how many keys you press, not which ones.
+- **Type**, and she weaves: one thread for each key, until the web is finished and drifts away. She only knows how many keys
+  you press, not which ones.
 - **Circle her** with the pointer and she gets dizzy.
 - **Set off a big hit** nearby and she runs.
 

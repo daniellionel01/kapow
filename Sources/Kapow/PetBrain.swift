@@ -134,7 +134,7 @@ struct PetBrain {
         /// Low and wiggling, about to leap at something.
         case crouch
         case look, wave, stretch, dance
-        /// Typing along on its own laptop.
+        /// Weaving along while you type.
         case type
         /// Watching a fly, then chewing it.
         case stalk, munch
@@ -151,7 +151,7 @@ struct PetBrain {
     }
 
     enum Event {
-        case word(String), heart, snore, dust, confetti, tap, smoke, flame, nom, fwip, boop
+        case word(String), heart, snore, dust, confetti, nom, fwip, boop
     }
 
     struct Flight {
@@ -206,20 +206,19 @@ struct PetBrain {
     /// Seconds left of chewing, while she hangs somewhere.
     private(set) var chewing = 0.0
 
-    /// Keys a second, smoothed, and how many since you last stopped.
-    private(set) var tempo = 0.0
-    private(set) var streak = 0
+    /// Keys a second, smoothed.
+    private var tempo = 0.0
+    /// Threads woven so far, one for each key while she was at it.
+    private(set) var threads = 0
+    /// The side she weaves on: the one with more room.
+    private(set) var weavingSide: CGFloat = 1
     private var typingOnThread = false
     var typing: Bool { act == .type || (act == .hang && typingOnThread) }
-    /// You stopped in the middle of something.
+    /// You stopped for a moment.
     var thinking: Bool { typing && sinceKey > 1.1 }
-    private var untilSmoke = 0.0
-    static let fast = 5.5, blazing = 8.0
     private(set) var web: PetWeb?
     private(set) var gaze: CGPoint
     private(set) var ledge: Ledge?
-    /// Goes up with each key you press, so its paws can keep time.
-    private(set) var taps = 0
     /// What her own thread is stuck to, where you left her.
     private(set) var pin: CGPoint?
     /// Seconds left of celebrating on her thread.
@@ -247,7 +246,6 @@ struct PetBrain {
     private var stillFor = 0.0
     private var sinceKey = 60.0
     private var keyHeat = 0.0
-    private var lastKeys = 0
     private var rope = (at: CGPoint.zero, speed: CGVector.zero, length: CGFloat(0), end: CGPoint.zero)
     private var loved = false
     private var wakeful = 0.0
@@ -470,17 +468,10 @@ struct PetBrain {
             }
             finish(after: 4.2)
         case .type:
-            workHard(dt, keys: keys)
             if sinceKey > 4.5 || away > energy.leash * 2 || !bugs.isEmpty {
                 let seat = ledge
-                if streak >= 120, bugs.isEmpty {
-                    onEvent?(.word(["PHEW!", "DONE?", "NICE!"].randomElement()!))
-                    enter(.stretch)
-                } else {
-                    enter(seat == nil ? .sit : .perch)
-                }
+                enter(seat == nil ? .sit : .perch)
                 ledge = seat
-                streak = 0
             }
         case .stalk:
             stalk(dt)
@@ -546,14 +537,13 @@ struct PetBrain {
         let moved = hypot(mouse.x - lastMouse.x, mouse.y - lastMouse.y)
         mouseSpeed += (moved / CGFloat(max(dt, 0.001)) - mouseSpeed) * 0.3
         sinceKey = keys > 0 ? 0 : sinceKey + dt
-        taps += keys
-        lastKeys = keys
-        // A key held down repeats faster than anyone types. That's no streak.
+        // A key held down repeats faster than anyone types, and doesn't count.
         tempo = tempo * exp(-dt / 1.2) + Double(keys) / 1.2
         if typing, tempo < 18 {
-            let before = streak
-            streak += keys
-            cheerOn(from: before)
+            threads += keys
+        }
+        if !typing {
+            weavingSide = body.x > bounds.midX ? -1 : 1
         }
         keyHeat = min(6, max(0, keyHeat - dt * 1.5) + Double(keys))
         stillFor = moved > 1 || keys > 0 ? 0 : stillFor + dt
@@ -895,34 +885,6 @@ struct PetBrain {
         }
     }
 
-    // MARK: Typing along
-
-    private mutating func workHard(_ dt: Double, keys: Int) {
-        if keys > 0 {
-            onEvent?(.tap)
-        }
-        untilSmoke -= dt
-        if tempo > PetBrain.fast, tempo < 18, untilSmoke < 0 {
-            untilSmoke = tempo > PetBrain.blazing ? 0.1 : 0.22
-            onEvent?(tempo > PetBrain.blazing ? .flame : .smoke)
-        }
-    }
-
-    /// Calls out the round numbers of a streak.
-    private mutating func cheerOn(from before: Int) {
-        guard energy != .calm else {
-            return
-        }
-        let marks = [50, 100, 200, 300, 500, 750]
-        let passed = marks.last { before < $0 && streak >= $0 } ?? (streak / 500 > before / 500 && streak >= 1000 ? streak / 500 * 500 : nil)
-        if let n = passed {
-            onEvent?(.word("\(n) KEYS!"))
-            if n >= 200 {
-                onEvent?(.confetti)
-            }
-        }
-    }
-
     private mutating func pounce(_ mouse: CGPoint) {
         if let b = bug {
             // Passes through the fly at the top of the leap.
@@ -1042,13 +1004,8 @@ struct PetBrain {
         }
         untilCast = 1
         if typingOnThread {
-            workHard(dt, keys: lastKeys)
             if sinceKey > 4.5 {
                 typingOnThread = false
-                if streak >= 120 {
-                    onEvent?(.word(["PHEW!", "DONE?", "NICE!"].randomElement()!))
-                }
-                streak = 0
             }
         } else if keyHeat > 4 {
             typingOnThread = true

@@ -98,7 +98,7 @@ private struct GeneralPage: View {
                 }
             }
             Card(title: "While you wait") {
-                Row("Desk pet", detail: "An ink spider who swings after the pointer, hunts flies, types along with you and spins a web to sleep in. Drag her somewhere and she stays there. Click her to wake her, or to have her follow you again.") {
+                Row("Desk pet", detail: "An ink spider who swings after the pointer, hunts flies, weaves while you type and spins a web to sleep in. Drag her somewhere and she stays there. Click her to wake her, or to have her follow you again.") {
                     SettingSwitch(isOn: model.binding({ Preferences.deskPet }, { Preferences.deskPet = $0 }))
                 }
                 if Preferences.deskPet {

@@ -49,11 +49,11 @@ final class PetDrawing {
     private var low: CGFloat = 0
     private var rump: CGFloat = 0
     private var fan: CGFloat = 0
-    private var laptop: CGFloat = 0
     private var landed: CGFloat = 0
     private var wasAirborne = false
     private var pawBeat = [0.0, 0.0]
-    private var lastTaps = 0
+    private var lastThreads = 0
+    private let weaving: PetWeaving
 
     private static let fur = Ink.hex(0x7B35FF), furDark = Ink.hex(0x3A12A8), furLight = Ink.hex(0xB48CFF)
     private static let coat = Ink.hex(0x2B1463), coatDots = Ink.hex(0xFF1F8F)
@@ -61,6 +61,7 @@ final class PetDrawing {
 
     init(size: CGFloat = 1.2) {
         k = size
+        weaving = PetWeaving(size: size)
         canvas = (250 * size).rounded()
         ctx = CGContext.rgba(width: Int(canvas * 2), height: Int(canvas * 2))!
         ctx.scaleBy(x: 2, y: 2)
@@ -78,6 +79,7 @@ final class PetDrawing {
             l.lineCap = .round
             layer.addSublayer(l)
         }
+        layer.addSublayer(weaving.layer)
         layer.addSublayer(puppet)
         layer.addSublayer(bugLayer)
         layer.addSublayer(scrapLayer)
@@ -92,7 +94,7 @@ final class PetDrawing {
         scraps.forEach { $0.layer.removeFromSuperlayer() }
         scraps = []
         wasAirborne = true
-        lastTaps = brain.taps
+        lastThreads = brain.threads
     }
 
     // MARK: Pose
@@ -125,10 +127,10 @@ final class PetDrawing {
         func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: x * k, y: y * k)
         }
-        if brain.typing, i % 4 == (facing < 0 ? 1 : 2) {
-            // Faster typing, higher paws.
-            let up = CGFloat(min(12, 5 + brain.tempo * 0.8))
-            return near ? at(side * 21, -13 + (pawBeat[0] > 0 ? 0 : up)) : at(side * 27, -12 + (pawBeat[1] > 0 ? 0 : up))
+        if brain.typing, i % 4 == (brain.weavingSide < 0 ? 0 : 3) {
+            // Two paws at the rim of the web, plucking by turns.
+            let pull = CGFloat(max(0, pawBeat[near ? 0 : 1]) / 0.12)
+            return at(side * (40 - 5 * pull), (near ? 3 : 21) + (near ? -6 : 6) * pull)
         }
         if brain.chewing > 0, near, !outer {
             return at(side * 6 + facing * 8, -10 + 2.5 * CGFloat(sin(t * 24 + Double(side))))
@@ -229,13 +231,13 @@ final class PetDrawing {
         case .sleep: return brain.stirred > 0 ? .stirring : .asleep
         case .enjoy: return .happy
         case .held: return hypot(brain.velocity.dx, brain.velocity.dy) > 260 ? .happy : .awake
-        case .hang: return brain.cheer > 0 ? .proud : brain.chewing > 0 ? .chewing : brain.catching != nil ? .focused : brain.typing && brain.tempo > PetBrain.fast ? .focused : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
+        case .hang: return brain.cheer > 0 ? .proud : brain.chewing > 0 ? .chewing : brain.catching != nil ? .focused : brain.typing && weaving.sinceDone < 1.2 ? .happy : hypot(brain.velocity.dx, brain.velocity.dy) > 420 ? .happy : .awake
         case .dance: return .proud
         case .dizzy: return .dizzy
         case .panic: return .scared
         case .munch: return .chewing
         case .crouch, .stalk, .cast: return .focused
-        case .type: return brain.tempo > PetBrain.fast ? .focused : .awake
+        case .type: return weaving.sinceDone < 1.2 ? .happy : .awake
         case .stretch: return brain.time < 1.3 ? .yawn : .happy
         case .wave: return .happy
         case .arrive: return .awake
@@ -259,7 +261,7 @@ final class PetDrawing {
         } else if brain.act == .dance || brain.act == .stretch {
             turn = 0
         } else if brain.typing {
-            turn = facing < 0 ? -1 : 1
+            turn = brain.weavingSide
         } else if brain.act == .sleep {
             turn = 0.35
         }
@@ -269,17 +271,19 @@ final class PetDrawing {
         PetDrawing.ease(&rump, to: crouching ? 1 : brain.act == .dance ? 0.75 : 0, dt, 12)
         let showing = brain.act == .dance || brain.cheer > 0
         PetDrawing.ease(&fan, to: showing ? 1 : 0, dt, showing ? 7 : 14)
-        PetDrawing.ease(&laptop, to: brain.typing ? 1 : 0, dt, 14)
         if wasAirborne, !brain.airborne {
             landed = 1
         }
         wasAirborne = brain.airborne
         landed *= CGFloat(exp(-dt * 9))
         pawBeat = pawBeat.map { $0 - dt }
-        if brain.taps != lastTaps {
-            pawBeat[brain.taps % 2] = 0.09
-            lastTaps = brain.taps
+        let woven = brain.threads - lastThreads
+        lastThreads = brain.threads
+        if woven > 0 {
+            pawBeat[brain.threads % 2] = 0.12
         }
+        let side = brain.weavingSide
+        weaving.update(dt, keys: woven, weaving: brain.typing, centre: CGPoint(x: brain.body.x + side * 76 * k, y: brain.body.y + 13 * k), side: side)
 
         // Turned over in a flip, leaning into a walk, swinging from a thread.
         var tilt: CGFloat = 0
@@ -542,13 +546,11 @@ final class PetDrawing {
         rearEnd(abdomen, back)
         ctx.restoreGState()
         limbs.filter(\.near).forEach(leg)
-        if laptop > 0.05 {
-            computer(brain)
-        }
         ctx.saveGState()
         pose()
-        // Typing, she has eyes for her own screen only.
-        let look = brain.typing ? (brain.thinking ? CGPoint(x: facing * 25, y: 70) : CGPoint(x: facing * 60, y: -32)) : CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
+        // Weaving, she watches her paws, and when you pause she looks up.
+        let gaze = CGPoint(x: brain.gaze.x - brain.body.x, y: brain.gaze.y - brain.body.y)
+        let look = brain.typing ? (brain.thinking ? gaze : CGPoint(x: brain.weavingSide * 60, y: 4)) : gaze
         headAndFace(skull, head, face, look: look, time: brain.time)
         ctx.restoreGState()
         if act == .dizzy {
@@ -645,30 +647,6 @@ final class PetDrawing {
                 ctx.restoreGState()
             }
         }
-    }
-
-    private func computer(_ brain: PetBrain) {
-        let side: CGFloat = facing < 0 ? -1 : 1
-        ctx.saveGState()
-        ctx.translateBy(x: side * 25 * k, y: -brain.lift - 1 * k)
-        ctx.scaleBy(x: side * laptop, y: laptop)
-        let base = CGMutablePath()
-        base.addLines(between: [CGPoint(x: -14 * k, y: -3 * k), CGPoint(x: 15 * k, y: -3 * k), CGPoint(x: 15 * k, y: 1 * k), CGPoint(x: -14 * k, y: 1 * k)])
-        base.closeSubpath()
-        let lid = CGMutablePath()
-        lid.addLines(between: [CGPoint(x: 12 * k, y: 1 * k), CGPoint(x: 16 * k, y: 1 * k), CGPoint(x: 25 * k, y: 27 * k), CGPoint(x: 21 * k, y: 28 * k)])
-        lid.closeSubpath()
-        // The glow of the screen.
-        let glow = CGMutablePath()
-        glow.addLines(between: [CGPoint(x: 13 * k, y: 3 * k), CGPoint(x: 20 * k, y: 26 * k), CGPoint(x: -4 * k, y: 22 * k), CGPoint(x: -8 * k, y: 3 * k)])
-        glow.closeSubpath()
-        halftone(glow, ComicBurst.cyan.copy(alpha: 0.9)!, towards: CGPoint(x: 1, y: 0), pitch: 4, from: -0.5)
-        for shape in [base, lid] {
-            stroke(shape, ComicBurst.white, 6)
-        }
-        fill(base, Ink.hex(0xC9D2E3), line: 2.2)
-        fill(lid, ComicBurst.cyan, line: 2.2)
-        ctx.restoreGState()
     }
 
     private func headAndFace(_ shape: CGPath, _ c: CGPoint, _ face: Face, look: CGPoint, time: Double) {
@@ -963,23 +941,6 @@ final class PetDrawing {
                      at: CGPoint(x: o.x, y: o.y + 34 * k), drift: CGVector(dx: .random(in: -170...170), dy: .random(in: 130...270)),
                      gravity: 420, spin: .random(in: -9...9), life: 1.1, line: 1.8)
             }
-        case .tap:
-            emit(ComicBurst.star(points: 4, outer: 5 * k, inner: 1.6 * k, wobble: 0), ComicBurst.white,
-                 at: CGPoint(x: o.x + (facing < 0 ? -1 : 1) * .random(in: 20...36) * k, y: o.y - 2 * k),
-                 drift: CGVector(dx: .random(in: -30...30), dy: 60), spin: 5, life: 0.4, line: 1.4)
-        case .smoke:
-            let side: CGFloat = facing < 0 ? -1 : 1, size = CGFloat.random(in: 4...8) * k
-            emit(oval(.zero, size, size * 0.85), Ink.hex(0xD9D4E4), at: CGPoint(x: o.x + side * .random(in: 34...46) * k, y: o.y + 4 * k),
-                 drift: CGVector(dx: .random(in: -12...12), dy: 55), life: 0.9, line: 1.6)
-        case .flame:
-            let side: CGFloat = facing < 0 ? -1 : 1, s = CGFloat.random(in: 6...11) * k
-            let fire = CGMutablePath()
-            fire.move(to: CGPoint(x: 0, y: s * 1.5))
-            fire.addCurve(to: CGPoint(x: 0, y: -s * 0.8), control1: CGPoint(x: -s * 0.2, y: s * 0.5), control2: CGPoint(x: -s * 1.6, y: -s * 0.6))
-            fire.addCurve(to: CGPoint(x: 0, y: s * 1.5), control1: CGPoint(x: s * 1.6, y: -s * 0.6), control2: CGPoint(x: s * 0.5, y: s * 0.4))
-            emit(fire, [ComicBurst.palettes[0].fill, ComicBurst.palettes[0].dots, ComicBurst.palettes[1].fill].randomElement()!,
-                 at: CGPoint(x: o.x + side * .random(in: 32...50) * k, y: o.y + .random(in: -4...8) * k), drift: CGVector(dx: .random(in: -10...10), dy: 70),
-                 life: 0.5, line: 1.8)
         case .nom:
             show(.word(["NOM!", "YUM!", "CHOMP!", "GULP!"].randomElement()!))
         case .boop:

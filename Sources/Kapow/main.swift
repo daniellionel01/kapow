@@ -253,7 +253,7 @@ if CommandLine.arguments.contains("--pet-test") {
         ("swing", 0.62, { _ in }), ("release", 1.22, { _ in }), ("spin", 5.5, { $0.nap() }), ("sleep", 15, { $0.nap() }),
         ("poked", 15.5, { $0.nap() }), ("woken", 16.3, { $0.nap() }),
         ("fed", 1.2, { b in (0..<3).forEach { b.feed(at: CGPoint(x: b.body.x + 60 + CGFloat($0) * 30, y: b.body.y + 20)) } }), ("cast", 0.3, { _ in }), ("stuffed", 16, { _ in }),
-        ("busy", 3, { _ in }), ("blazing", 6, { _ in }), ("pause", 3.3, { _ in }), ("hangtype", 4, { $0.grab() }),
+        ("busy", 6, { _ in }), ("blazing", 9, { _ in }), ("pause", 14, { _ in }), ("hangtype", 4, { $0.grab() }),
         ("held", 0.7, { $0.grab() }), ("hang", 3.4, { $0.grab() }), ("doze", 34, { $0.grab() }),
         ("perch", 1.6, { $0.climb(onto: PetBrain.Ledge(id: 1, frame: CGRect(x: 500, y: 200, width: 600, height: 220))) }),
     ]
@@ -289,7 +289,7 @@ if CommandLine.arguments.contains("--pet-test") {
             case "type": keys = i % 6 == 0 ? 1 : 0
             case "busy": keys = i % 4 == 0 ? 1 : 0
             case "blazing": keys = i % 3 == 0 ? 1 : 0
-            case "pause": keys = t < 2 && i % 6 == 0 ? 1 : 0
+            case "pause": keys = i % 2 == 0 ? 1 : 0
             case "stuffed", "cast":
                 if i % 60 == 0, i < 360 {
                     brain.feed(at: CGPoint(x: brain.body.x + 90, y: brain.body.y + 40))

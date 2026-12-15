@@ -209,6 +209,7 @@ final class Pet {
         // barely moves.
         switch brain.act {
         case _ where !brain.bugs.isEmpty: run(every: 1.0 / 30)
+        case _ where brain.typing: run(every: 1.0 / 30)
         case .sleep: run(every: 1.0 / 8)
         case .walk, .fly, .arrive, .held: run(every: 1.0 / 30)
         case .hang where hypot(brain.velocity.dx, brain.velocity.dy) > 60: run(every: 1.0 / 30)
