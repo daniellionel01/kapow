@@ -410,6 +410,16 @@ final class ArmView: NSView {
         comic.beginCharge(at: p, in: bounds, strength: CGFloat(Preferences.comicStrength), animated: animated)
     }
 
+    /// Just the hand's jab, for when something else draws the effect.
+    func jab() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            return
+        }
+        let angle = showStick ? CGFloat(1.1) : ArmView.cursorTilt - .pi / 2
+        recoil = CGVector(dx: cos(angle) * bounds.height * 0.016, dy: sin(angle) * bounds.height * 0.016)
+        recoilStart = CACurrentMediaTime()
+    }
+
     private func recoilOffset() -> CGPoint {
         guard let start = recoilStart else {
             return .zero

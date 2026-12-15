@@ -63,6 +63,98 @@ if CommandLine.arguments.contains("--comic-test") {
     exit(0)
 }
 
+// Renders the burst that says a wait is over: --done-test file.png
+if CommandLine.arguments.contains("--done-test") {
+    let bounds = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let fx = ComicFX()
+    fx.fire(.hit(level: 5), at: CGPoint(x: bounds.midX, y: bounds.midY - 60), in: bounds, strength: 2.4, animated: false, word: "DONE!", hold: 20)
+    for _ in 0..<6 {
+        fx.step()
+    }
+    let ctx = CGContext.rgba(width: Int(bounds.width), height: Int(bounds.height))!
+    ctx.setFillColor(CGColor(gray: 0.93, alpha: 1))
+    ctx.fill(bounds)
+    fx.layer.render(in: ctx)
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--done-test") ?? "/tmp/done.png")
+    exit(0)
+}
+
+// Pops a sheet of bubble wrap in each way there is and renders it, then pops the rest for the fresh sheet.
+if CommandLine.arguments.contains("--bubble-test") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 1512, height: 982)
+    let began = CACurrentMediaTime()
+    let sheet = BubbleSheet(frame: CGRect(origin: .zero, size: size))
+    sheet.animated = false
+    print(String(format: "%d bubbles, ready in %.0f ms", sheet.count, (CACurrentMediaTime() - began) * 1000))
+    func wait(_ seconds: Double) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+    sheet.rub(from: CGPoint(x: 120, y: 760), to: CGPoint(x: 700, y: 620))
+    print("dragged across: \(sheet.total) popped")
+    sheet.spread(from: CGPoint(x: 1120, y: 380), reach: 260)
+    wait(0.5)
+    print("blasted a patch: \(sheet.total) popped")
+    sheet.rub(from: CGPoint(x: 430, y: 250), to: CGPoint(x: 431, y: 250))
+    let ctx = CGContext.rgba(width: Int(size.width), height: Int(size.height))!
+    // Something to see through to.
+    ctx.setFillColor(CGColor(gray: 0.96, alpha: 1))
+    ctx.fill(CGRect(origin: .zero, size: size))
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    for line in 0..<30 {
+        NSAttributedString(string: "[\(line + 1)/30] Compiling something that takes a while, line after line after line, file_\(line).swift … ok",
+                           attributes: [.font: NSFont.monospacedSystemFont(ofSize: 17, weight: .regular), .foregroundColor: NSColor.darkGray])
+            .draw(at: CGPoint(x: 60, y: 930 - CGFloat(line) * 31))
+    }
+    sheet.layer?.render(in: ctx)
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--bubble-test") ?? "/tmp/bubbles.png")
+    sheet.spread(from: CGPoint(x: 700, y: 500), reach: 5000)
+    wait(1.6)
+    print("popped the lot: \(sheet.total) popped, \(sheet.left) left")
+    wait(1.5)
+    print("fresh sheet: \(sheet.left) left")
+
+    // The same again with mouse events, in a window that's never shown.
+    let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = sheet
+    sheet.animated = true
+    func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
+        let event = NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: 0,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        switch type {
+        case .leftMouseDown: sheet.mouseDown(with: event)
+        case .leftMouseDragged: sheet.mouseDragged(with: event)
+        case .leftMouseUp: sheet.mouseUp(with: event)
+        default: sheet.rightMouseDown(with: event)
+        }
+        wait(0.02)
+    }
+    func report(_ what: String, _ action: () -> Void) {
+        let before = sheet.total
+        action()
+        wait(0.9)
+        print("\(what): \(sheet.total - before) popped")
+    }
+    report("click") {
+        mouse(.leftMouseDown, 300, 300)
+        mouse(.leftMouseUp, 300, 300)
+    }
+    report("fast drag") {
+        mouse(.leftMouseDown, 100, 500)
+        mouse(.leftMouseDragged, 700, 520)
+        mouse(.leftMouseDragged, 1300, 540)
+        mouse(.leftMouseUp, 1300, 540)
+    }
+    report("hold") {
+        mouse(.leftMouseDown, 900, 250)
+        wait(1.6)
+        mouse(.leftMouseUp, 900, 250)
+    }
+    report("right click") { mouse(.rightMouseDown, 700, 800) }
+    exit(0)
+}
+
 // Plays out a scene with the desk pet and renders moments of it: arriving, walking, sitting, being petted,
 // startled, and asleep. Prints its mood as it changes.
 if CommandLine.arguments.contains("--pet-test") {
@@ -427,6 +519,12 @@ if CommandLine.arguments.contains("--click-test") {
 }
 
 TinyHandMigration.runOnce()
+
+// A test flag this build doesn't know must not start a second pointer.
+if let flag = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("--") && $0.hasSuffix("-test") }) {
+    print("unknown test: \(flag)")
+    exit(1)
+}
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

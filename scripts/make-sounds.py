@@ -140,9 +140,16 @@ def fwip():
     hiss = (low * (1 - k) + high * k) * np.minimum(1, x / 0.02) * np.exp(-x / 0.06)
     return hiss + 0.35 * np.sin(sweep(700 + 2600 * k)) * env(x, 0.004, 0.035)
 
+def bubble():
+    # Plastic giving way: a sharp crackle over a short, dropping thump.
+    x = t(0.08)
+    snap = bandpass(noise(len(x), 15), 1800, 9000) * env(x, 0.0003, 0.006)
+    thump = np.sin(sweep(190 + 520 * np.exp(-x / 0.007))) * env(x, 0.0006, 0.016)
+    return snap * 0.8 + thump
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    sounds = [click, tock, clack, typewriter, snap, wood, pop, boop, blip, coin, pew, squeak, quack, chirp, bam, boom, fwip]
+    sounds = [click, tock, clack, typewriter, snap, wood, pop, boop, blip, coin, pew, squeak, quack, chirp, bam, boom, fwip, bubble]
     only = sys.argv[1:]
     for name, fn in [(fn.__name__, fn) for fn in sounds if not only or fn.__name__ in only]:
         save(name, fn())
