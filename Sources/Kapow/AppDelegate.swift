@@ -154,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupPet() {
         pet.play = { [weak self] in self?.overlay.play($0) }
+        pet.hearsClicks = { [weak self] in (self?.overlay.isActive ?? false) && Preferences.comicEffects }
         overlay.onHit = { [weak self] p, level in self?.pet.click(at: p, level: level) }
         pet.setOut(Preferences.deskPet)
         NotificationCenter.default.addObserver(forName: Preferences.changed, object: nil, queue: .main) { [weak self] _ in

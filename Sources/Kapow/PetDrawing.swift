@@ -6,7 +6,7 @@ import AppKit
 /// The spider itself is painted afresh each frame. The web, the thread and the bits that drift away are layers.
 final class PetDrawing {
     private enum Face {
-        case awake, happy, asleep, focused, scared, dizzy, love, proud, chewing, yawn
+        case awake, happy, asleep, stirring, focused, scared, dizzy, love, proud, chewing, yawn
     }
 
     private struct Foot {
@@ -216,7 +216,7 @@ final class PetDrawing {
 
     private func face(_ brain: PetBrain) -> Face {
         switch brain.act {
-        case .sleep: return .asleep
+        case .sleep: return brain.stirred > 0 ? .stirring : .asleep
         case .enjoy: return brain.bliss > 0.35 ? .love : .happy
         case .dance: return .proud
         case .dizzy: return .dizzy
@@ -705,7 +705,7 @@ final class PetDrawing {
             let narrow = 1 - 0.2 * max(0, side * facing)
             let c = CGPoint(x: side * 8.1 * k, y: 1.2 * k)
             let rx = 7.9 * narrow * k, ry = 8.7 * k
-            if blink || face == .asleep || face == .yawn {
+            if blink || face == .asleep || face == .yawn || (face == .stirring && side < 0) {
                 stroke(arc(c, rx * 0.8, -3.4 * k), ComicBurst.ink, 2.8)
                 continue
             }
@@ -750,6 +750,16 @@ final class PetDrawing {
                 ctx.restoreGState()
             }
             stroke(eye, ComicBurst.ink, 2.3)
+            if face == .stirring {
+                // One eye, half open.
+                let lid = CGMutablePath()
+                lid.addRect(CGRect(x: c.x - rx * 1.2, y: c.y + ry * 0.05, width: rx * 2.4, height: ry * 1.25))
+                fill(lid, PetDrawing.fur)
+                let edge = CGMutablePath()
+                edge.move(to: CGPoint(x: c.x - rx * 1.1, y: c.y + ry * 0.05))
+                edge.addLine(to: CGPoint(x: c.x + rx * 1.1, y: c.y + ry * 0.05))
+                stroke(edge, ComicBurst.ink, 2.8)
+            }
             if face == .focused {
                 // A frown: the lid comes down towards the nose.
                 let lid = CGMutablePath()
@@ -779,7 +789,7 @@ final class PetDrawing {
             stroke(arc(c, 2 * k, -1.4 * k), ComicBurst.ink, 1.9)
         case .chewing:
             stroke(arc(c, (2.4 + 1.4 * CGFloat(sin(clock * 22))) * k, -2 * k), ComicBurst.ink, 2.2)
-        case .dizzy:
+        case .dizzy, .stirring:
             let wave = CGMutablePath()
             wave.move(to: CGPoint(x: -5 * k, y: c.y))
             for i in 1...4 {

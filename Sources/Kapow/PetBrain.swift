@@ -210,6 +210,8 @@ struct PetBrain {
     private var keyHeat = 0.0
     private var stroked = 0.0
     private var wakeful = 0.0
+    /// Seconds left of being half awake after a poke. Another one in that time gets her up.
+    private(set) var stirred = 0.0
     private var farFor = 0.0
     private var coveredFor = 0.0
     private var untilIdea = 4.0
@@ -453,13 +455,13 @@ struct PetBrain {
             if let web = web {
                 settle(at: web.hub, dt)
             }
-            if Int(time / 1.5) != Int((time - dt) / 1.5) {
+            if stirred == 0, Int(time / 1.5) != Int((time - dt) / 1.5) {
                 onEvent?(.snore)
             }
-            if stillFor < 0.1 {
-                wake(dt, after: 0.3)
-            } else {
-                wakeful = max(0, wakeful - dt * 0.4)
+            // Only you can wake her, and it has to be her you touch: she sleeps through the rest.
+            stirred = max(0, stirred - dt)
+            if stroked > 0.8 {
+                wakeUp(gently: true)
             }
         }
         if act != .enjoy {
@@ -658,12 +660,28 @@ struct PetBrain {
             return
         }
         wakeful = 0
-        if act == .sleep {
-            enter(.stretch)
+        // Half a web is no use to anyone.
+        web?.empty = PetWeb.keepFor - 2
+        leap(to: beside(lastMouse), then: .sit)
+    }
+
+    private mutating func wakeUp(gently: Bool) {
+        stirred = 0
+        stroked = 0
+        onEvent?(gently ? .heart : .word(["I'M UP!", "HUH?!", "WHAT?!"].randomElement()!))
+        enter(.stretch)
+    }
+
+    /// A touch while she's asleep. The first one only gets a grumble.
+    mutating func poke() {
+        guard act == .sleep else {
+            return
+        }
+        if stirred > 0 {
+            wakeUp(gently: false)
         } else {
-            // Half a web is no use to anyone.
-            web?.empty = PetWeb.keepFor - 2
-            leap(to: beside(lastMouse), then: .sit)
+            stirred = 4
+            onEvent?(.word(["MMH...", "5 MORE MIN", "NOT NOW"].randomElement()!))
         }
     }
 
@@ -749,6 +767,8 @@ struct PetBrain {
                 to = inside(CGPoint(x: p.x + (p.x - ground.x) / away * far, y: p.y))
             }
             calm ? enter(.panic) : leap(to: to, height: 110, then: .panic)
+        } else if distance < 46 * size, act == .sleep {
+            poke()
         } else if distance < 46 * size {
             bug = nil
             pouncing = false

@@ -28,7 +28,8 @@ Put your own words in the bursts, like SHIPPED! or a teammate's name, in Setting
 
 Press **⌃⌥P** for an ink spider that lives on your screen. It follows the pointer: on foot when it's near, swinging from a
 thread when it's far. By itself it hunts flies, pounces on the pointer, does backflips, dances, and sits on top of your
-windows. When you stop for a while it spins a web in a corner and naps in it.
+windows. When you stop for a while it spins a web in a corner and naps in it,
+until you wake it: stroke it, or click it twice.
 
 - **Stroke it** with the pointer, or click it gently, and it's happy.
 - **Type**, and it gets out its own laptop. It only knows how many keys you press, not which ones.

@@ -35,7 +35,10 @@ final class Pet {
     private var screenFrame = CGRect.zero
     private var elsewhereSince: TimeInterval?
     private var keyCount: UInt32 = 0
+    private var clickCount: UInt32 = 0
     var play: ((TapSoundChoice) -> Void)?
+    /// Whether `click(at:level:)` gets called for clicks at the moment.
+    var hearsClicks: () -> Bool = { false }
 
     var isOut: Bool { window != nil }
 
@@ -89,6 +92,7 @@ final class Pet {
         applySettings()
         drawing.reset(to: new)
         keyCount = Pet.keysPressed()
+        clickCount = Pet.clicks()
         lastTick = ProcessInfo.processInfo.systemUptime
     }
 
@@ -108,6 +112,10 @@ final class Pet {
     /// How many keys were pressed since the Mac started. Only the number: which ones, it can't tell.
     private static func keysPressed() -> UInt32 {
         CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
+    }
+
+    private static func clicks() -> UInt32 {
+        CGEventSource.counterForEventType(.hidSystemState, eventType: .leftMouseDown)
     }
 
     /// The front window, if it isn't hidden behind another.
@@ -147,7 +155,9 @@ final class Pet {
         let now = ProcessInfo.processInfo.systemUptime
         // It follows you to another display, but only once you've settled there. The same goes for a display
         // that was unplugged or resized.
-        if let screen = NSScreen.underMouse, screen.frame != screenFrame {
+        // Asleep, she stays where she is, as long as that display is there.
+        let sleepsOn = brain?.act == .sleep && NSScreen.screens.contains { $0.frame == screenFrame }
+        if let screen = NSScreen.underMouse, screen.frame != screenFrame, !sleepsOn {
             let since = elsewhereSince ?? now
             elsewhereSince = since
             if now - since > 1.5 {
@@ -163,6 +173,14 @@ final class Pet {
         let keys = Pet.keysPressed(), pressed = min(6, Int(keys &- keyCount))
         keyCount = keys
         brain?.update(dt, mouse: mouse, keys: pressed)
+        // Clicks come from the pointer, but waking her has to work with that off too.
+        let clicks = Pet.clicks()
+        if clicks != clickCount {
+            clickCount = clicks
+            if let b = brain, b.act == .sleep, !hearsClicks(), hypot(mouse.x - b.body.x, mouse.y - b.body.y) < 46 * b.size {
+                brain?.poke()
+            }
+        }
         guard let brain = brain else {
             return
         }

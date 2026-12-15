@@ -164,7 +164,7 @@ if CommandLine.arguments.contains("--pet-test") {
         ("crouch", 0.5, { $0.playPounce() }), ("pounce", 1.0, { $0.playPounce() }), ("stroked", 1.6, { _ in }), ("scared", 0.9, { $0.click(at: CGPoint(x: $0.body.x - 40, y: $0.body.y), level: 4) }),
         ("dance", 1.3, { $0.celebrate() }), ("type", 1.5, { _ in }), ("dizzy", 0, { _ in }), ("walk", 0.6, { _ in }),
         ("swing", 0.62, { _ in }), ("release", 1.22, { _ in }), ("spin", 5.5, { $0.nap() }), ("sleep", 15, { $0.nap() }),
-        ("wake", 15.9, { $0.nap() }), ("perch", 1.6, { $0.climb(onto: PetBrain.Ledge(id: 1, frame: CGRect(x: 500, y: 200, width: 600, height: 220))) }),
+        ("poked", 15.5, { $0.nap() }), ("woken", 16.3, { $0.nap() }), ("perch", 1.6, { $0.climb(onto: PetBrain.Ledge(id: 1, frame: CGRect(x: 500, y: 200, width: 600, height: 220))) }),
     ]
     let rows = (acts.count + columns - 1) / columns
     let ctx = CGContext.rgba(width: Int(cell.width) * columns * 2, height: Int(cell.height) * rows * 2)!
@@ -194,8 +194,12 @@ if CommandLine.arguments.contains("--pet-test") {
             case "walk": mouse = CGPoint(x: 1120, y: 300)
             case "swing", "release": mouse = CGPoint(x: 1395, y: 300)
             case "dizzy": mouse = CGPoint(x: brain.body.x + 100 * cos(t * 9), y: brain.body.y + 100 * sin(t * 9))
-            case "wake": mouse.x += t > 15 ? 12 : 0
-            case "spin", "sleep": break
+            case "poked", "woken":
+                if i == 15 * 30 || i == Int(15.6 * 30) {
+                    brain.click(at: brain.body, level: 1)
+                }
+            case "spin": break
+            case "sleep": mouse.x = 560 + 300 * sin(t) * (brain.act == .sleep ? 1 : 0)
             default: mouse.x += i % 2 == 0 ? 2 : -2
             }
             brain.update(1.0 / 30, mouse: mouse, keys: keys)
@@ -253,6 +257,9 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                     mouse.y += (goal.y - mouse.y) * 0.15
                     if stroking > 0 {
                         mouse = CGPoint(x: brain.body.x + .random(in: -15...15), y: brain.body.y)
+                    }
+                    if brain.act == .sleep, inAct > 90 {
+                        brain.click(at: brain.body, level: 1)
                     }
                     if Int.random(in: 0..<900) == 0 {
                         brain.click(at: mouse, level: .random(in: 1...5))
