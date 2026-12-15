@@ -135,9 +135,9 @@ final class PetDrawing {
             CGPoint(x: x * k, y: y * k)
         }
         if brain.typing, i % 4 == (brain.weavingSide < 0 ? 0 : 3) {
-            // Two paws at the rim of the web, plucking by turns.
+            // Two paws at the thread, pulling by turns.
             let pull = CGFloat(max(0, pawBeat[near ? 0 : 1]) / 0.12)
-            return at(side * (40 - 5 * pull), (near ? 3 : 21) + (near ? -6 : 6) * pull)
+            return at(side * ((near ? 37 : 45) - 7 * pull), (near ? 0 : 13) + (near ? -5 : 4) * pull)
         }
         if brain.chewing > 0, near, !outer {
             return at(side * 6 + facing * 8, -10 + 2.5 * CGFloat(sin(t * 24 + Double(side))))
@@ -316,7 +316,8 @@ final class PetDrawing {
             pawBeat[Int(clock * 12) % 2] = 0.12
         }
         let side = brain.weavingSide
-        weaving.update(dt, keys: woven, weaving: brain.typing, centre: CGPoint(x: brain.body.x + side * 83 * k, y: brain.body.y + 15 * k), side: side)
+        weaving.update(dt, keys: woven, weaving: brain.typing, centre: CGPoint(x: brain.body.x + side * 97 * k, y: brain.body.y + 26 * k),
+                       paw: CGPoint(x: brain.body.x + side * 38 * k, y: brain.body.y + 8 * k))
 
         // Turned over in a flip, leaning into a walk, swinging from a thread.
         var tilt: CGFloat = 0
