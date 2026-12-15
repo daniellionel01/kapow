@@ -96,6 +96,10 @@ final class OverlayController {
             self.tapPending = true
             self.toolbar.hideHint()
             self.downPoint = self.localMouse()
+            let tool = self.armView.ink.tool
+            if Preferences.comicEffects, !right, tool != .text, tool != .stamp, let p = self.downPoint {
+                self.armView.charge(at: p)
+            }
             self.dragEvents = 0
             Log.write("press at \(self.downPoint.map { "\(Int($0.x)),\(Int($0.y))" } ?? "?")")
             self.noteButtonEvent()
@@ -118,11 +122,15 @@ final class OverlayController {
             self.armView.held = true
             if Preferences.comicEffects, let p = self.localMouse() {
                 self.comicHit(at: p, right: right, level: self.combo.hit())
+                if !right {
+                    self.armView.charge(at: p)
+                }
             }
             self.noteButtonEvent()
         }
         inputTap.onInteractUp = { [weak self] in
             self?.armView.held = false
+            self?.releaseCharge()
             self?.guardCursorUntil = Date().addingTimeInterval(2)
             CursorHider.reassert(urgent: true)
             self?.noteButtonEvent()
@@ -538,6 +546,9 @@ final class OverlayController {
                 ink.stamp(at: start, width: armView.inkWidth)
                 tapSound.play()
             default:
+                if releaseCharge() {
+                    break
+                }
                 let start = downPoint
                 let right = rightPress
                 let level = combo.hit()
@@ -571,6 +582,25 @@ final class OverlayController {
 
     private var combo = ClickCombo()
     private var rightPress = false
+
+    /// The button came up. A charge that built up long enough goes off where it was held.
+    @discardableResult
+    private func releaseCharge() -> Bool {
+        guard let p = armView.comic.charge?.center, let level = armView.comic.releaseCharge() else {
+            return false
+        }
+        armView.press()
+        comicHit(at: p, right: false, level: level)
+        return true
+    }
+
+    /// Moving the mouse turns a hold into a drag, so the charge goes.
+    private func checkCharge(_ mouse: CGPoint) {
+        guard let p = armView.comic.charge?.center, hypot(mouse.x - p.x, mouse.y - p.y) > 5 else {
+            return
+        }
+        armView.comic.cancelCharge()
+    }
 
     /// A left click bursts, bigger the faster you click, and a right click shoots a web.
     private func comicHit(at p: CGPoint, right: Bool, level: Int) {
@@ -609,6 +639,7 @@ final class OverlayController {
         tapPending = false
         buttonSeenDown = false
         armView.held = false
+        armView.comic.cancelCharge()
         downPoint = nil
     }
 
@@ -1451,6 +1482,7 @@ final class OverlayController {
 
         let local = CGPoint(x: mouse.x - screen.frame.origin.x, y: mouse.y - screen.frame.origin.y)
         armView.aim(cursor: local)
+        checkCharge(local)
         guard downPoint != nil else {
             // Resting over the Dock would keep the full-speed timer running for as long as the mouse
             // sat there. Give up after a few still seconds; moving again wakes everything.

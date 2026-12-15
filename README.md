@@ -13,6 +13,7 @@ based on [TinyHand](https://github.com/nilbuild/tinyhand).
 | Click | Ink ticks fly off the spot and the hand jabs |
 | Double-click | A small halftone burst |
 | Keep clicking, faster | Bigger bursts with words: BAM, then THWACK, then KAPOW! with focus lines |
+| Click and hold still | Charges up, and lets go with a blast. The longer, the bigger |
 | Right-click | Shoots a web |
 | **⌃⌥H** or click the menu bar icon | Turn the pointer on or off |
 | Hold **⌥** | Tap and draw without clicking your apps |

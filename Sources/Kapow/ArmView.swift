@@ -284,6 +284,14 @@ final class ArmView: NSView {
         shakeGhosts()
     }
 
+    /// Starts charging at `p`. Holding still builds it up; see `ComicFX.releaseCharge()`.
+    func charge(at p: CGPoint, animated: Bool = true) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            return
+        }
+        comic.beginCharge(at: p, in: bounds, strength: CGFloat(Preferences.comicStrength), animated: animated)
+    }
+
     private func recoilOffset() -> CGPoint {
         guard let start = recoilStart else {
             return .zero
@@ -300,6 +308,8 @@ final class ArmView: NSView {
 
     private func shakeGhosts() {
         shake = shake < 1 || !comic.isRunning ? 0 : shake * 0.72
+        // The hand trembles harder as a charge builds.
+        shake = max(shake, (comic.charge?.amount ?? 0) * bounds.height * 0.009)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (i, ghost) in ghosts.enumerated() {

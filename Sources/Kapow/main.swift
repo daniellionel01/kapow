@@ -63,6 +63,48 @@ if CommandLine.arguments.contains("--comic-test") {
     exit(0)
 }
 
+// Renders a charge building up and its blast, and prints the level at each frame.
+if CommandLine.arguments.contains("--charge-test") {
+    _ = NSApplication.shared
+    let size = CGSize(width: 640, height: 480), columns = 6
+    let ctx = CGContext.rgba(width: Int(size.width) * columns, height: Int(size.height))!
+    let view = ArmView(frame: NSRect(origin: .zero, size: size))
+    view.setStyle(PointerStyle.builtInHands[0])
+    let spot = CGPoint(x: 300, y: 230)
+    view.held = true
+    view.press()
+    view.charge(at: spot, animated: false)
+    var column = 0, levels: [String] = []
+    func shoot() {
+        ctx.saveGState()
+        ctx.translateBy(x: CGFloat(column) * size.width, y: 0)
+        ctx.clip(to: CGRect(origin: .zero, size: size))
+        ctx.setFillColor(CGColor(gray: column % 2 == 0 ? 0.95 : 0.13, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: size))
+        view.aim(cursor: spot)
+        view.layer?.render(in: ctx)
+        ctx.restoreGState()
+        column += 1
+    }
+    for frame in 1...26 {
+        view.comic.step()
+        levels.append(view.comic.charge?.level.map(String.init) ?? "-")
+        if [8, 13, 19, 26].contains(frame) {
+            shoot()
+        }
+    }
+    print("level by frame:", levels.joined(separator: " "))
+    let level = view.comic.releaseCharge() ?? 1
+    view.strike(.hit(level: level), at: spot, animated: false)
+    for _ in 0..<2 {
+        view.comic.step()
+        view.comic.step()
+        shoot()
+    }
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--charge-test") ?? "/tmp/charge.png")
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--demo-shots") {
     MainActor.assumeIsolated { DemoShots.run(folder: argument(after: "--demo-shots") ?? "/tmp/kapow-shots") }
     exit(0)
