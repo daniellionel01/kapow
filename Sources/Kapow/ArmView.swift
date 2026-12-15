@@ -13,6 +13,9 @@ final class ArmView: NSView {
 
     private var handLenFrac: CGFloat = Preferences.pointerSize
     private var showShadow = Preferences.showShadow
+    private var showStick = Preferences.showStick
+    /// How far the hand tilts without its stick, in radians, so it points up and to the left like a cursor.
+    private static let cursorTilt: CGFloat = 0.42
     private let minRodFrac: CGFloat = 0.05
     private let gripLeanFrac: CGFloat = 0.30
     private let gripDepthFrac: CGFloat = 0.12
@@ -125,11 +128,13 @@ final class ArmView: NSView {
         // The pointer timer may be asleep while the mouse is still, so redraw at the last cursor position.
         NotificationCenter.default.addObserver(forName: Preferences.changed, object: nil, queue: .main) { [weak self] _ in
             guard let self = self,
-                  self.handLenFrac != Preferences.pointerSize || self.showShadow != Preferences.showShadow else {
+                  self.handLenFrac != Preferences.pointerSize || self.showShadow != Preferences.showShadow
+                    || self.showStick != Preferences.showStick else {
                 return
             }
             self.handLenFrac = Preferences.pointerSize
             self.showShadow = Preferences.showShadow
+            self.showStick = Preferences.showStick
             if let cursor = self.lastCursor {
                 self.aim(cursor: cursor)
             }
@@ -287,7 +292,8 @@ final class ArmView: NSView {
             return
         }
         let power = CGFloat(level)
-        let angle = CGFloat.random(in: 0.7...1.5)
+        // On the stick it bounces up. Without, it pulls back along the finger, like a poke.
+        let angle = showStick ? CGFloat.random(in: 0.7...1.5) : ArmView.cursorTilt - .pi / 2 + .random(in: -0.25...0.25)
         let reach = bounds.height * (0.012 + 0.011 * power)
         recoil = CGVector(dx: cos(angle) * reach, dy: sin(angle) * reach)
         recoilStart = CACurrentMediaTime()
@@ -609,7 +615,7 @@ final class ArmView: NSView {
         let gx = gripX.map { $0 + (targetX - $0) * gripFollow } ?? targetX
         gripX = gx
         gripTarget = targetX
-        let grip = CGPoint(x: gx, y: -gripDepthFrac * screenH)
+        var grip = CGPoint(x: gx, y: -gripDepthFrac * screenH)
 
         if !held {
             pressAmount += (0 - pressAmount) * 0.18
@@ -635,9 +641,18 @@ final class ArmView: NSView {
         var rodLen = along - handTipPts
         rodLen = max(minRodFrac * screenH, rodLen)
         let tipAngle = atan2(rodLen + handTipPts, tipOffX)
-        let rotation = aimAngle - tipAngle
+        var rotation = aimAngle - tipAngle
+        if !showStick {
+            // The fingertip leads and the wrist trails behind as the hand moves sideways.
+            let lean = min(max((targetX - gx) / bounds.width * 1.6, -0.45), 0.45)
+            rotation = ArmView.cursorTilt - lean
+            rodLen = 0
+            grip = CGPoint(x: cursor.x - (tipOffX * cos(rotation) - handTipPts * sin(rotation)),
+                           y: cursor.y - (tipOffX * sin(rotation) + handTipPts * cos(rotation)))
+        }
 
-        let height = currentLift(screenH)
+        // It floats closer to the screen without the stick, so the shadow sits closer too.
+        let height = currentLift(screenH) * (showStick ? 1 : 0.3)
         let sx = height * 0.6
         let sy = -height
         let shadowOffset = CGSize(
@@ -645,7 +660,7 @@ final class ArmView: NSView {
             height: sx * sin(-rotation) + sy * cos(-rotation)
         )
 
-        let pose = [rotation, rodLen, handPts, widthPts, grip.x, height, pressAmount, showShadow ? 1 : 0, a.aspect]
+        let pose = [rotation, rodLen, handPts, widthPts, grip.x, grip.y, height, pressAmount, showShadow ? 1 : 0, a.aspect]
             .map { ($0 * 100).rounded() }
         guard pose != lastPose else {
             return
@@ -661,6 +676,7 @@ final class ArmView: NSView {
             sub.shadowOpacity = showShadow ? Float(0.26 + 0.02 * pressAmount) : 0
         }
 
+        rodLayer.isHidden = !showStick
         rodLayer.bounds = CGRect(x: 0, y: 0, width: widthPts, height: rodLen)
         rodLayer.position = CGPoint(x: widthPts / 2, y: 0)
         handLayer.bounds = CGRect(x: 0, y: 0, width: widthPts, height: handPts)
