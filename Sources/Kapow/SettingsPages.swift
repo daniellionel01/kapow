@@ -239,6 +239,12 @@ private struct AppearancePage: View {
                 Row("Web-swinging", detail: "Flick the mouse fast and the hand swings along on a web. A click puts it right back on the spot.") {
                     SettingSwitch(isOn: model.binding({ Preferences.webSwing }, { Preferences.webSwing = $0 }))
                 }
+                if Preferences.webSwing {
+                    Row("Starting a swing", detail: "How fast you have to flick the mouse.") {
+                        MenuPicker(selection: model.binding({ Preferences.swingEffort }, { Preferences.swingEffort = $0 }),
+                                   choices: SwingEffort.allCases.map { ($0.title, $0) })
+                    }
+                }
                 Row("Universe glitch", detail: "Now and then, the biggest hits turn the hand into another one for a second.") {
                     SettingSwitch(isOn: model.binding({ Preferences.universeGlitch }, { Preferences.universeGlitch = $0 }))
                 }

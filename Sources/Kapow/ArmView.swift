@@ -316,18 +316,25 @@ final class ArmView: NSView {
     var onSwing: (() -> Void)?
     /// The time the swing runs on. Tests set their own.
     var swingClock: () -> CFTimeInterval = CACurrentMediaTime
-    private var swing = SwingMotion()
+    private var swing = ArmView.newSwing()
     private let webLine = WebLine()
 
     /// The pointer went to another display, where positions start over: not a flick.
     func forgetSwing() {
-        swing = SwingMotion()
+        swing = ArmView.newSwing()
+    }
+
+    private static func newSwing() -> SwingMotion {
+        var swing = SwingMotion()
+        swing.onMiss = { Log.write("flick without a swing: \($0)") }
+        return swing
     }
 
     /// Where the swing has the hand, relative to the pointer.
     private func swingPull(_ cursor: CGPoint) -> CGPoint {
-        let started = swing.update(to: cursor, at: swingClock(), in: bounds, allowed: canSwing && !held)
+        let started = swing.update(to: cursor, at: swingClock(), in: bounds, allowed: canSwing && !held, effort: Preferences.swingEffort)
         if started {
+            Log.write("swing")
             onSwing?()
         }
         return swing.offset
