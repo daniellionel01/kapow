@@ -145,6 +145,7 @@ enum Preferences {
         case restFade, restFadeSeconds, handInScreenshots, textFont, shapeTool, whiteboardStyle, showShortcuts
         case hideWhileScrolling
         case loupeMagnification, loupeSize
+        case showStick
         case comicEffects, comicStrength, comicWords, universeGlitch, webSwing
     }
 
@@ -282,6 +283,12 @@ enum Preferences {
     static var comicStrength: Double {
         get { double(.comicStrength) }
         set { set(newValue, .comicStrength) }
+    }
+
+    /// The hand on its stick from the bottom of the screen. Off, the hand floats at the pointer like a cursor.
+    static var showStick: Bool {
+        get { bool(.showStick) }
+        set { set(newValue, .showStick) }
     }
 
     static var showShadow: Bool {

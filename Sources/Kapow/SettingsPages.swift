@@ -217,6 +217,9 @@ private struct AppearancePage: View {
                     Image(systemName: "hand.point.up.left.fill").font(.system(size: 16)).foregroundColor(.secondary)
                 }
             }
+            Row("Hold the hand on a stick", detail: "The stick reaches up from the bottom of the screen. Without it, the hand floats like a cursor.") {
+                SettingSwitch(isOn: model.binding({ Preferences.showStick }, { Preferences.showStick = $0 }))
+            }
             Row("Shadow under the pointer") {
                 SettingSwitch(isOn: model.binding({ Preferences.showShadow }, { Preferences.showShadow = $0 }))
             }

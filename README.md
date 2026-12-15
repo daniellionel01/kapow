@@ -24,6 +24,9 @@ more.
 
 Put your own words in the bursts, like SHIPPED! or a teammate's name, in Settings → Appearance → Pointer.
 
+The hand floats at the pointer like a cursor. To hold it on a stick from the bottom of the screen, as in TinyHand, turn
+that on in Settings → Appearance → Pointer.
+
 Clicks work as usual in your apps. Effects can be resized or turned off in Settings → Appearance → Pointer. With the
 system's Reduce Motion setting on, they stay small. Share your whole screen, not one window, for others to see it.
 Everything else works as in Pointy: see its README.
