@@ -37,8 +37,12 @@ final class Pet {
     private var keyCount: UInt32 = 0
     private var handle: Handle?
     var play: ((TapSoundChoice) -> Void)?
+    /// The frame and window number of a game that's open, for her to sit on.
+    var game: () -> (frame: CGRect, id: Int)? = { nil }
+    /// While this is true she can't be clicked or dragged, as what's under her needs the clicks.
+    var handsOff: () -> Bool = { false }
     /// Where she takes clicks herself, so they shouldn't go anywhere else.
-    var frame: CGRect? { handle?.frame }
+    var frame: CGRect? { handle?.ignoresMouseEvents == false ? handle?.frame : nil }
 
     var isOut: Bool { window != nil }
 
@@ -98,7 +102,8 @@ final class Pet {
             default: break
             }
         }
-        new.ledges = { [weak self] in self?.ledges() ?? [] }
+        new.ledges = { [weak self] in [self?.seat()].compactMap { $0 } + (self?.ledges() ?? []) }
+        new.seat = { [weak self] in self?.seat() }
         brain = new
         drawing.layer.removeFromSuperlayer()
         drawing = PetDrawing(size: Preferences.petSize.scale)
@@ -125,6 +130,14 @@ final class Pet {
     /// How many keys were pressed since the Mac started. Only the number: which ones, it can't tell.
     private static func keysPressed() -> UInt32 {
         CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
+    }
+
+    private func seat() -> PetBrain.Ledge? {
+        guard let g = game(), screenFrame.intersects(g.frame) else {
+            return nil
+        }
+        // The board's rim starts a little inside its window.
+        return PetBrain.Ledge(id: g.id, frame: CGRect(origin: local(g.frame.origin), size: g.frame.size).insetBy(dx: 5, dy: 5))
     }
 
     /// The front window, if it isn't hidden behind another.
@@ -186,6 +199,10 @@ final class Pet {
             return
         }
         drawing.draw(brain, dt)
+        let off = handsOff()
+        if handle?.ignoresMouseEvents != off {
+            handle?.ignoresMouseEvents = off
+        }
         handle?.follow(CGPoint(x: screenFrame.minX + brain.body.x, y: screenFrame.minY + brain.body.y), size: brain.size)
         // Animated on twos, like the rest of the comic effects, unless it's going somewhere. A sleeping pet
         // barely moves.

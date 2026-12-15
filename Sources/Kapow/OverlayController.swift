@@ -67,8 +67,8 @@ final class OverlayController {
     private static let shiftTapMax: TimeInterval = 0.3
     private static let shiftDoubleMax: TimeInterval = 0.35
     var onActiveChanged: (() -> Void)?
-    /// While the bubble wrap is open, it takes the clicks and draws its own effects.
-    var playing = false {
+    /// Set when a game opens or closes. Games take the clicks on them and draw their own effects.
+    var games: [CGRect] = [] {
         didSet {
             // Sends the next click to the right place even if the mouse hasn't moved.
             armView.comic.cancelCharge()
@@ -78,6 +78,9 @@ final class OverlayController {
             }
         }
     }
+    var isGame: (CGPoint) -> Bool = { _ in false }
+    /// Whether the pointer is on a game.
+    private var playing: Bool { !games.isEmpty && isGame(NSEvent.mouseLocation) }
     var stopPlaying: (() -> Void)?
     /// A click's place on the screen, and how hard it hit.
     var onHit: ((CGPoint, Int) -> Void)?

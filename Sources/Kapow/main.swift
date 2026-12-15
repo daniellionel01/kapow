@@ -63,6 +63,93 @@ if CommandLine.arguments.contains("--comic-test") {
     exit(0)
 }
 
+// Checks the rules of Minesweeper on a lot of games, then renders a board: --mines-test file.png
+if CommandLine.arguments.contains("--mines-test") {
+    _ = NSApplication.shared
+    var won = 0, lost = 0
+    func expect(_ ok: Bool, _ what: String) {
+        guard !ok else {
+            return
+        }
+        print("WRONG: \(what)")
+        exit(1)
+    }
+    for n in 0..<600 {
+        let level = MinesLevel.allCases[n % 3]
+        var f = Minefield(level)
+        let first = Int.random(in: 0..<f.cells.count)
+        _ = f.open(first)
+        expect(f.state != .lost && f.cells[first].near == 0, "the first click has nothing near it")
+        expect(f.cells.filter(\.mine).count == level.mines, "the number of mines")
+        if n % 2 == 0 {
+            // Someone who never gets it wrong: flags and chords where that works.
+            for i in f.cells.indices where f.cells[i].mine {
+                _ = f.flag(i)
+            }
+            for i in f.cells.indices.shuffled() where !f.over && !f.cells[i].mine {
+                _ = f.cells[i].open ? f.chord(i) : f.open(i)
+            }
+            expect(f.state == .won && f.cells.allSatisfy { $0.mine != $0.open }, "opening all the rest wins")
+            won += 1
+        } else {
+            let mine = f.cells.indices.filter { f.cells[$0].mine }.randomElement()!
+            _ = f.flag(mine)
+            expect(f.open(mine).isEmpty && f.state == .playing, "a flag keeps a mine from going off")
+            _ = f.flag(mine)
+            _ = f.open(mine)
+            expect(f.state == .lost && f.hit == mine && f.open(0).isEmpty, "a mine ends it")
+            lost += 1
+        }
+    }
+    print("\(won) games won and \(lost) lost by the rules")
+
+    // The same with mouse events, in a window that's never shown.
+    let live = MinesBoard(level: .easy, room: CGSize(width: 1400, height: 880))
+    let window = NSWindow(contentRect: live.frame, styleMask: .borderless, backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = live
+    func mouse(_ type: NSEvent.EventType, _ i: Int) {
+        let event = NSEvent.mouseEvent(with: type, location: live.centre(i), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        type == .leftMouseDown ? live.mouseDown(with: event) : type == .leftMouseUp ? live.mouseUp(with: event) : live.rightMouseDown(with: event)
+    }
+    mouse(.leftMouseDown, 40)
+    mouse(.leftMouseUp, 40)
+    let after = live.field.cells.filter(\.open).count
+    expect(after >= 9, "a click opens at least nine")
+    let shut = live.field.cells.indices.filter { !live.field.cells[$0].open }
+    mouse(.rightMouseDown, shut[0])
+    expect(live.field.cells[shut[0]].flagged, "a right click flags")
+    mouse(.leftMouseDown, shut[0])
+    mouse(.leftMouseUp, shut[0])
+    expect(!live.field.cells[shut[0]].open, "a click on a flag does nothing")
+    mouse(.leftMouseDown, shut[1])
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    mouse(.leftMouseUp, shut[1])
+    expect(live.field.cells[shut[1]].flagged && !live.field.cells[shut[1]].open, "holding flags")
+    live.restart()
+    expect(live.field.state == .ready && live.field.flags == 0, "a new game is empty")
+    print("click, right click, hold and restart work")
+
+    let board = MinesBoard(level: .normal, room: CGSize(width: 1400, height: 880)), easy = MinesBoard(level: .easy, room: CGSize(width: 1400, height: 880))
+    let hard = MinesBoard(level: .hard, room: CGSize(width: 1400, height: 880))
+    print("sizes: \(easy.frame.size) \(board.frame.size) \(hard.frame.size)")
+    board.demo(lose: false)
+    easy.demo(lose: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+    let size = CGSize(width: board.frame.width + easy.frame.width + 60, height: board.frame.height + 40)
+    let ctx = CGContext.rgba(width: Int(size.width) * 2, height: Int(size.height) * 2)!
+    ctx.scaleBy(x: 2, y: 2)
+    ctx.setFillColor(Ink.hex(0xF4F1EA))
+    ctx.fill(CGRect(origin: .zero, size: size))
+    ctx.translateBy(x: 20, y: 20)
+    board.layer?.render(in: ctx)
+    ctx.translateBy(x: board.frame.width + 20, y: (board.frame.height - easy.frame.height) / 2)
+    easy.layer?.render(in: ctx)
+    writePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: argument(after: "--mines-test") ?? "/tmp/mines.png")
+    exit(0)
+}
+
 // Renders the burst that says a wait is over: --done-test file.png
 if CommandLine.arguments.contains("--done-test") {
     let bounds = CGRect(x: 0, y: 0, width: 1512, height: 982)
@@ -244,12 +331,16 @@ if CommandLine.arguments.contains("--pet-soak-test") {
                 brain.energy = energy
                 brain.calm = calm
                 var window = CGRect(x: 200, y: 100, width: 500, height: 300)
-                brain.ledges = { window.isEmpty ? [] : [PetBrain.Ledge(id: 1, frame: window)] }
+                var gaming = 0.0
+                let board = PetBrain.Ledge(id: 2, frame: CGRect(x: screen.width / 2 - 200, y: 60, width: 400, height: 380))
+                brain.ledges = { (gaming > 0 ? [board] : []) + (window.isEmpty ? [] : [PetBrain.Ledge(id: 1, frame: window)]) }
+                brain.seat = { gaming > 0 ? board : nil }
                 var inAct = 0.0, last = brain.act, restless = 0.0
                 for _ in 0..<(30 * 60 * 40) {
                     let dt = 1.0 / 30
                     pause -= dt
                     typing -= dt
+                    gaming = Int.random(in: 0..<20000) == 0 ? 120 : gaming - dt
                     if pause < 0 {
                         goal = CGPoint(x: .random(in: 0...screen.width), y: .random(in: 0...screen.height))
                         pause = Int.random(in: 0..<12) == 0 ? 70 : .random(in: 0.3...9)

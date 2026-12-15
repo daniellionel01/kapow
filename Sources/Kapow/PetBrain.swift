@@ -204,6 +204,9 @@ struct PetBrain {
     /// Windows it could sit on, front first.
     var ledges: () -> [Ledge] = { [] }
 
+    /// Somewhere she'd rather sit than next to the pointer, such as on top of a game you're playing.
+    var seat: () -> Ledge? = { nil }
+
     static let napAfter = 25.0
 
     private let bounds: CGRect
@@ -276,7 +279,7 @@ struct PetBrain {
             flight = nil
             height = 0
         }
-        if new != .perch, new != .wave, new != .look, new != .type {
+        if ![.perch, .wave, .look, .type, .dance, .enjoy].contains(new) {
             ledge = nil
         }
         if new == .sit {
@@ -544,6 +547,10 @@ struct PetBrain {
     }
 
     private mutating func sit(_ dt: Double, mouse: CGPoint, away: CGFloat) {
+        if let seat = seat() {
+            climb(onto: seat)
+            return
+        }
         // It waits for the pointer to settle a little before it comes along.
         farFor = away > energy.leash ? farFor + dt : 0
         if farFor > 0.25, mouseSpeed < 700 {
@@ -646,7 +653,7 @@ struct PetBrain {
     }
 
     mutating func climb(onto seat: Ledge) {
-        let x = min(max(lastMouse.x + 120, max(seat.frame.minX, bounds.minX) + 60), min(seat.frame.maxX, bounds.maxX) - 60)
+        let x = min(max(self.seat() == seat ? seat.frame.maxX - 90 : lastMouse.x + 120, max(seat.frame.minX, bounds.minX) + 60), min(seat.frame.maxX, bounds.maxX) - 60)
         travel(to: CGPoint(x: x, y: seat.frame.maxY), then: .perch)
         ledge = seat
     }
@@ -749,7 +756,7 @@ struct PetBrain {
             let seat = ledge
             enter(.type)
             ledge = seat
-        } else if time > 30, away > energy.leash, mouseSpeed < 500 {
+        } else if time > 30, away > energy.leash, mouseSpeed < 500, seat() == nil {
             travel(to: beside(lastMouse), then: .sit)
         }
     }

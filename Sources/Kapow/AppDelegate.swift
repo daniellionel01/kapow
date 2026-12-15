@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var bubblesItem: NSMenuItem?
     private let pet = Pet()
     private let bubbles = BubbleWrap()
+    private var minesItem: NSMenuItem?
+    private let mines = Minesweeper()
     private var hotKeys: [ShortcutKind: UInt32] = [:]
     private lazy var automation = Automation(overlay: overlay) { [weak self] in
         self?.openSettings()
@@ -51,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return []
             }
             let icon = self.statusItem.isVisible ? self.statusItem.button?.window?.frame : nil
-            return [icon, self.bubbles.frame, self.pet.frame].compactMap { $0 }
+            return [icon, self.bubbles.frame, self.mines.frame, self.pet.frame].compactMap { $0 }
         }
         setupStatusItem()
         setupSettings()
@@ -117,6 +119,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let bubbles = NSMenuItem(title: "", action: #selector(toggleBubbles), keyEquivalent: "")
         bubblesItem = bubbles
         menu.addItem(bubbles)
+        let mines = NSMenuItem(title: "", action: #selector(toggleMines), keyEquivalent: "")
+        minesItem = mines
+        menu.addItem(mines)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
@@ -156,6 +161,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupPet() {
         pet.play = { [weak self] in self?.overlay.play($0) }
         overlay.onHit = { [weak self] p, level in self?.pet.click(at: p, level: level) }
+        pet.game = { [weak self] in
+            guard let frame = self?.mines.frame, let id = self?.mines.windowNumber else {
+                return nil
+            }
+            return (frame, id)
+        }
+        pet.handsOff = { [weak self] in self?.bubbles.isOpen ?? false }
         pet.setOut(Preferences.deskPet)
         NotificationCenter.default.addObserver(forName: Preferences.changed, object: nil, queue: .main) { [weak self] _ in
             self?.pet.setOut(Preferences.deskPet)
@@ -165,10 +177,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupBubbles() {
         bubbles.play = { [weak self] in self?.overlay.play($0) }
-        bubbles.onChanged = { [weak self] in
-            self?.overlay.playing = self?.bubbles.isOpen ?? false
+        let changed: () -> Void = { [weak self] in
+            self?.overlay.games = [self?.bubbles.frame, self?.mines.frame].compactMap { $0 }
         }
-        overlay.stopPlaying = { [weak self] in self?.bubbles.close() }
+        bubbles.onChanged = changed
+        mines.onChanged = changed
+        // The board can be moved, so where it is gets looked up each time.
+        overlay.isGame = { [weak self] p in
+            [self?.bubbles.frame, self?.mines.frame].contains { $0?.contains(p) == true }
+        }
+        overlay.stopPlaying = { [weak self] in
+            self?.bubbles.isOpen == true ? self?.bubbles.close() : self?.mines.close()
+        }
+        mines.play = { [weak self] in self?.overlay.play($0) }
+        mines.onWin = { [weak self] in self?.pet.celebrate() }
+        mines.onBoom = { [weak self] in self?.pet.click(at: $0, level: 5) }
+        automation.onMines = { [weak self] in self?.toggleMines() }
         automation.onBubbles = { [weak self] in self?.toggleBubbles() }
         automation.onDone = { [weak self] word in
             self?.bubbles.close()
@@ -178,7 +202,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func toggleMines() {
+        bubbles.close()
+        mines.toggle()
+    }
+
     @objc private func toggleBubbles() {
+        mines.close()
         bubbles.toggle()
     }
 
@@ -237,6 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         petItem?.state = Preferences.deskPet ? .on : .off
         bubblesItem?.title = "Bubble Wrap    \(Preferences.bubblesShortcut.display)"
         bubblesItem?.state = bubbles.isOpen ? .on : .off
+        minesItem?.title = "Minesweeper    \(Preferences.minesShortcut.display)"
+        minesItem?.state = mines.isOpen ? .on : .off
         permissionItem?.isHidden = AXIsProcessTrusted()
     }
 
@@ -277,6 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .toolbar: overlay.toggleToolbar()
         case .pet: togglePet()
         case .bubbles: toggleBubbles()
+        case .mines: toggleMines()
         }
     }
 

@@ -117,6 +117,9 @@ private struct GeneralPage: View {
                 Row("Bubble wrap", detail: "Covers the screen in bubbles to pop. Drag to run over them, hold to blast a patch, right-click for a whole row. Esc closes it.") {
                     ShortcutField(shortcut: Preferences.bubblesShortcut, model: model) { model.applyShortcut($0, for: .bubbles) }
                 }
+                Row("Minesweeper", detail: "Right-click or hold a tile to flag it. Click a number to open what's around it. Only the board takes clicks.") {
+                    ShortcutField(shortcut: Preferences.minesShortcut, model: model) { model.applyShortcut($0, for: .mines) }
+                }
             }
             if let error = model.shortcutError {
                 Text(error).font(.system(size: 12)).foregroundColor(.red)
