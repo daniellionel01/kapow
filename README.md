@@ -24,6 +24,25 @@ more.
 
 Put your own words in the bursts, like SHIPPED! or a teammate's name, in Settings → Appearance → Pointer.
 
+### Typewriter
+
+Press **⌃⌥K**, and every app types like a typewriter. A carriage rides on a rail under the line you're typing on,
+pointing up at the cursor.
+
+| Do this | What happens |
+|---|---|
+| Type | The letter slams onto the page, misprinted in cyan and magenta, and ink flies off it |
+| Return | The bell rings and the carriage is thrown back to the start of the line |
+| Delete | The letter is crossed out |
+| Stop typing | The carriage fades away after a few seconds |
+
+Everything moves twelve drawings a second, like an animated comic. Now and then, at the end of a line, the
+carriage drops into another universe for a line or two: noir, punk or 8-bit.
+
+It's drawn over the app, so your text is never touched, and nothing you type is kept. It stays out of password
+fields. It works in apps that report where the cursor is, which is most of them, Chrome and Electron apps included.
+`open -g kapow://typewriter` toggles it, and `kapow://typewriter/on` and `/off` set it.
+
 ### Desk pet
 
 Press **⌃⌥P** for an ink spider who lives on your screen. She follows the pointer: on foot when it's near, on a thread when
