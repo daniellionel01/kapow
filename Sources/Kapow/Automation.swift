@@ -12,6 +12,8 @@ final class Automation {
     var onMines: (() -> Void)?
     var onFeed: (() -> Void)?
     var onHome: (() -> Void)?
+    /// on, off, or anything else to toggle.
+    var onTypewriter: ((String?) -> Void)?
     /// The wait is over: what to announce.
     var onDone: ((String) -> Void)?
 
@@ -69,6 +71,8 @@ final class Automation {
             case "home": onHome?()
             default: Preferences.deskPet.toggle()
             }
+        case "typewriter":
+            onTypewriter?(argument)
         case "settings":
             openSettings()
         default:

@@ -97,6 +97,14 @@ private struct GeneralPage: View {
                     ShortcutField(shortcut: Preferences.toolbarShortcut, model: model) { model.applyShortcut($0, for: .toolbar) }
                 }
             }
+            Card(title: "Typewriter") {
+                Row("Typewriter", detail: "A carriage rides under the line you're typing on, in any app. Every key strikes its letter in with comic ink, and Return rings the bell. Now and then a new line lands in another universe. Not in password fields, and nothing you type is kept.") {
+                    SettingSwitch(isOn: model.binding({ Preferences.typewriter }, { Preferences.typewriter = $0 }))
+                }
+                Row("Turn it on or off") {
+                    ShortcutField(shortcut: Preferences.typewriterShortcut, model: model) { model.applyShortcut($0, for: .typewriter) }
+                }
+            }
             Card(title: "While you wait") {
                 Row("Desk pet", detail: "An ink spider who swings after the pointer, hunts flies, weaves while you type and spins a web to sleep in. Drag her somewhere and she stays there. Click her to wake her, or to have her follow you again.") {
                     SettingSwitch(isOn: model.binding({ Preferences.deskPet }, { Preferences.deskPet = $0 }))

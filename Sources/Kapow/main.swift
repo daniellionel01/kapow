@@ -24,6 +24,11 @@ if CommandLine.arguments.contains("--render-test") {
     exit(0)
 }
 
+if CommandLine.arguments.contains("--typewriter-test") {
+    TypewriterStage.renderTest(to: argument(after: "--typewriter-test") ?? "/tmp/typewriter.png")
+    exit(0)
+}
+
 // Renders each level of the comic effects and the web, frame by frame, on light and dark.
 if CommandLine.arguments.contains("--comic-test") {
     _ = NSApplication.shared

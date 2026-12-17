@@ -147,9 +147,32 @@ def bubble():
     thump = np.sin(sweep(190 + 520 * np.exp(-x / 0.007))) * env(x, 0.0006, 0.016)
     return snap * 0.8 + thump
 
+def ding():
+    # The little bell at the end of a typewriter's line: high, bright and over quickly.
+    x = t(0.7)
+    parts = [(1, 1, 0.32), (2.76, 0.45, 0.12), (5.4, 0.22, 0.05), (8.9, 0.1, 0.025)]
+    tone = sum(a * np.sin(2 * np.pi * 1760 * k * x) * env(x, 0.0005, d) for k, a, d in parts)
+    wobble = 1 + 0.04 * np.sin(2 * np.pi * 7 * x)
+    return tone * wobble + bandpass(noise(len(x), 30), 4000, 12000) * env(x, 0.0002, 0.003) * 0.4
+
+def carriage():
+    # The carriage return: the ratchet zips along, faster as it goes, and the carriage lands with a clunk.
+    x = t(0.42)
+    out = np.zeros(len(x))
+    tick = t(0.012)
+    for i, at in enumerate(0.3 * (1 - (1 - np.linspace(0, 1, 11)) ** 1.6)):
+        k = int(RATE * at)
+        click = bandpass(noise(len(tick), 40 + i), 2500, 9000) * env(tick, 0.0002, 0.0025)
+        out[k:k + len(tick)] += click * (0.5 + 0.03 * i)
+    k = int(RATE * 0.31)
+    rest = x[: len(x) - k]
+    clunk = np.sin(2 * np.pi * 120 * rest) * env(rest, 0.0008, 0.035) + bandpass(noise(len(rest), 60), 300, 3000) * env(rest, 0.0003, 0.012)
+    out[k:] += clunk * 1.2
+    return out
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    sounds = [click, tock, clack, typewriter, snap, wood, pop, boop, blip, coin, pew, squeak, quack, chirp, bam, boom, fwip, bubble]
+    sounds = [click, tock, clack, typewriter, snap, wood, pop, boop, blip, coin, pew, squeak, quack, chirp, bam, boom, fwip, bubble, ding, carriage]
     only = sys.argv[1:]
     for name, fn in [(fn.__name__, fn) for fn in sounds if not only or fn.__name__ in only]:
         save(name, fn())

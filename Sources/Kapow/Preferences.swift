@@ -16,11 +16,12 @@ struct Shortcut: Equatable {
     static let feedDefault = Shortcut(keyCode: UInt32(kVK_ANSI_F), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥F")
     static let petDefault = Shortcut(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥P")
     static let toolbarDefault = Shortcut(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥T")
+    static let typewriterDefault = Shortcut(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥K")
 }
 
 /// The global shortcuts, each saved and registered on its own.
 enum ShortcutKind: CaseIterable {
-    case toggle, clear, loupe, whiteboard, toolbar, pet, bubbles, mines, feed
+    case toggle, clear, loupe, whiteboard, toolbar, pet, bubbles, mines, feed, typewriter
 
     /// What the shortcut does, to finish "the shortcut to …".
     var job: String {
@@ -34,6 +35,7 @@ enum ShortcutKind: CaseIterable {
         case .bubbles: return "open or close the bubble wrap"
         case .mines: return "open or close Minesweeper"
         case .feed: return "feed the desk pet a fly"
+        case .typewriter: return "turn the typewriter on or off"
         }
     }
 
@@ -48,6 +50,7 @@ enum ShortcutKind: CaseIterable {
         case .bubbles: return .bubblesDefault
         case .mines: return .minesDefault
         case .feed: return .feedDefault
+        case .typewriter: return .typewriterDefault
         }
     }
 }
@@ -154,6 +157,7 @@ enum Preferences {
         case bubblesShortcut = "shortcut.bubbles"
         case minesShortcut = "shortcut.mines"
         case feedShortcut = "shortcut.feed"
+        case typewriterShortcut = "shortcut.typewriter"
         case pointerSize, showShadow, fadeSeconds, penSize, trailDelay, trailSpeed, swingHeight, tapRing, screenshotFolder
         case handSound = "sound.hands"
         case tapSound, interactKeepsHand, pointerMode, turnOnAtLaunch, doubleShiftClickThrough, interactKey
@@ -162,7 +166,7 @@ enum Preferences {
         case hideWhileScrolling
         case loupeMagnification, loupeSize
         case showStick, deskPet, petSize, petEnergy, petHome, petHomeBuilt, petLarder, minesLevel
-        case comicEffects, comicStrength, comicWords, universeGlitch, webSwing, swingEffort
+        case comicEffects, comicStrength, comicWords, universeGlitch, webSwing, swingEffort, typewriter
     }
 
     /// Registers the defaults that aren't false or empty the first time a setting is read.
@@ -230,6 +234,17 @@ enum Preferences {
     static var bubblesShortcut: Shortcut {
         get { loadShortcut(.bubblesShortcut) ?? .bubblesDefault }
         set { saveShortcut(newValue, .bubblesShortcut) }
+    }
+
+    static var typewriterShortcut: Shortcut {
+        get { loadShortcut(.typewriterShortcut) ?? .typewriterDefault }
+        set { saveShortcut(newValue, .typewriterShortcut) }
+    }
+
+    /// A typewriter carriage under the line you're typing on, in any app. It works with the pointer off too.
+    static var typewriter: Bool {
+        get { bool(.typewriter) }
+        set { set(newValue, .typewriter) }
     }
 
     /// The little spider that lives on the screen. It works with the pointer off too.
@@ -300,6 +315,7 @@ enum Preferences {
         case .bubbles: return bubblesShortcut
         case .mines: return minesShortcut
         case .feed: return feedShortcut
+        case .typewriter: return typewriterShortcut
         }
     }
 
@@ -314,6 +330,7 @@ enum Preferences {
         case .bubbles: bubblesShortcut = s
         case .mines: minesShortcut = s
         case .feed: feedShortcut = s
+        case .typewriter: typewriterShortcut = s
         }
     }
 

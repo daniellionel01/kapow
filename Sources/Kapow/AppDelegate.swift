@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let bubbles = BubbleWrap()
     private var minesItem: NSMenuItem?
     private let mines = Minesweeper()
+    private var typewriterItem: NSMenuItem?
+    private let typewriter = Typewriter()
     private var hotKeys: [ShortcutKind: UInt32] = [:]
     private lazy var automation = Automation(overlay: overlay) { [weak self] in
         self?.openSettings()
@@ -60,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupSettings()
         setupPet()
         setupBubbles()
+        setupTypewriter()
         registerHotKeys()
 
         overlay.onNeedsPermission = { [weak self] in
@@ -126,6 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let mines = NSMenuItem(title: "", action: #selector(toggleMines), keyEquivalent: "")
         minesItem = mines
         menu.addItem(mines)
+        let typewriter = NSMenuItem(title: "", action: #selector(toggleTypewriter), keyEquivalent: "")
+        typewriterItem = typewriter
+        menu.addItem(typewriter)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
@@ -226,6 +232,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bubbles.toggle()
     }
 
+    private func setupTypewriter() {
+        typewriter.play = { [weak self] in self?.overlay.play($0) }
+        typewriter.setOn(Preferences.typewriter)
+        NotificationCenter.default.addObserver(forName: Preferences.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.typewriter.setOn(Preferences.typewriter)
+        }
+        automation.onTypewriter = { value in
+            switch value {
+            case "on": Preferences.typewriter = true
+            case "off": Preferences.typewriter = false
+            default: Preferences.typewriter.toggle()
+            }
+        }
+    }
+
+    @objc private func toggleTypewriter() {
+        Preferences.typewriter.toggle()
+    }
+
     @objc private func togglePet() {
         Preferences.deskPet.toggle()
     }
@@ -285,6 +310,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bubblesItem?.state = bubbles.isOpen ? .on : .off
         minesItem?.title = "Minesweeper    \(Preferences.minesShortcut.display)"
         minesItem?.state = mines.isOpen ? .on : .off
+        typewriterItem?.title = "Typewriter    \(Preferences.typewriterShortcut.display)"
+        typewriterItem?.state = Preferences.typewriter ? .on : .off
         permissionItem?.isHidden = AXIsProcessTrusted()
     }
 
@@ -327,6 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .bubbles: toggleBubbles()
         case .mines: toggleMines()
         case .feed: feedPet()
+        case .typewriter: toggleTypewriter()
         }
     }
 
