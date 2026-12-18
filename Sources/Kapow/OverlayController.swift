@@ -37,6 +37,7 @@ final class OverlayController {
     private var ownMenuOpen = false
     private var menuRects: [CGRect] = []
     private var coverRects: [CGRect] = []
+    private var missionControlOpen = false
     private var lastMenuScan = Date.distantPast
     private var menuOpeningUntil = Date.distantPast
     private var escHotKey: UInt32?
@@ -1043,6 +1044,7 @@ final class OverlayController {
             return false
         }
         isActive = true
+        missionControlOpen = false
         resumeAfterSystem = false
         toolbarShownForNow = nil
         currentFrame = nil
@@ -1091,6 +1093,7 @@ final class OverlayController {
             return
         }
         isActive = false
+        missionControlOpen = false
         textEditor.commit()
         restCheck?.cancel()
         restCheck = nil
@@ -1215,9 +1218,27 @@ final class OverlayController {
         }
         lastMenuScan = Date()
         let hadCover = !coverRects.isEmpty
-        (menuRects, coverRects) = OverlayController.openMenus(overlay: window.windowNumber, overlayLevel: window.level.rawValue)
+        let found = OverlayController.openMenus(overlay: window.windowNumber, overlayLevel: window.level.rawValue)
+        (menuRects, coverRects) = (found.all, found.covering)
         if hadCover != !coverRects.isEmpty {
             Log.write(coverRects.isEmpty ? "no windows in front of the overlay" : "window in front of the overlay: \(coverRects.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" })")
+        }
+        setMissionControl(found.missionControl)
+    }
+
+    /// The overlay is on every Space, so Mission Control draws it over each Space's thumbnail, and the windows
+    /// under it go missing from them. It steps aside while Mission Control is open; the real cursor shows instead,
+    /// since Mission Control's windows count as covering the overlay.
+    private func setMissionControl(_ open: Bool) {
+        guard open != missionControlOpen else {
+            return
+        }
+        missionControlOpen = open
+        Log.write(open ? "mission control open, overlay hidden" : "mission control closed, overlay back")
+        if open {
+            window.orderOut(nil)
+        } else if isActive {
+            window.orderFrontRegardless()
         }
     }
 
@@ -1277,16 +1298,18 @@ final class OverlayController {
     // Over these the real cursor shows and clicks go through. Windows at the same or a higher level,
     // like CleanShot X's full-screen layer, are in front by ordinary window ordering; they don't
     // count, as before this check existed. Returns all of them, and separately the ones covering the overlay.
-    private static func openMenus(overlay: Int, overlayLevel: Int) -> (all: [CGRect], covering: [CGRect]) {
+    private static func openMenus(overlay: Int, overlayLevel: Int) -> (all: [CGRect], covering: [CGRect], missionControl: Bool) {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else {
-            return ([], [])
+            return ([], [], false)
         }
         let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
         let me = Int(getpid())
+        let screenSizes = NSScreen.screens.map { $0.frame.size }
         var inFront = true
         var rects: [CGRect] = []
         var coveringRects: [CGRect] = []
+        var missionControlRects: [CGRect] = []
         // The list runs front to back, so everything before the overlay is drawn over it.
         for info in list {
             if (info[kCGWindowNumber as String] as? Int) == overlay {
@@ -1306,16 +1329,25 @@ final class OverlayController {
             }
             // The screenshot tool draws its crosshair and selection with the real cursor, above the
             // overlay, so it gets the real cursor back wherever it is open.
-            if (info[kCGWindowOwnerName as String] as? String) == "screencaptureui" {
+            let owner = info[kCGWindowOwnerName as String] as? String
+            if owner == "screencaptureui" {
                 coveringRects.append(rect)
+            }
+            // Mission Control (and Launchpad) put a whole-screen window of the Dock or WindowManager in front of
+            // the desktop. Their names need Screen Recording permission, so go by owner, layer and size.
+            if owner == "Dock" || owner == "WindowManager", layer > 0, layer < overlayLevel,
+               screenSizes.contains(rect.size) {
+                missionControlRects.append(rect)
             }
         }
         // Not listed while it is off the active Space (during a Space switch): then nothing is in front of it.
+        // Hidden during Mission Control, it isn't listed either, and Mission Control's windows still count.
         if inFront {
             coveringRects = []
         }
+        coveringRects += missionControlRects
         rects += coveringRects
-        return (rects, coveringRects)
+        return (rects, coveringRects, !missionControlRects.isEmpty)
     }
 
     private static func cgPoint(_ p: CGPoint) -> CGPoint {
